@@ -93,7 +93,8 @@ function mobileViews(icons) {
     const choice = view.tab || 'All activity';
     const filters = [['All', 'All activity'], ['Unread', 'Unread'], ['Mentions', 'Mentions']];
     const segments = `<div class="segments" role="group" aria-label="Inbox filters">${filters.map(([text, key]) => button(text, 'tab:' + key, '', '', false, `aria-pressed="${choice === key}"`)).join('')}</div>`;
-    return content(heading('Inbox', 'Mentions and workspace activity.', button('Mark all read', 'mark-read', 'Check', 'plain', true, view.unread ? '' : 'disabled')) +
+    const markAll = button(view.markReadPending ? 'Marking…' : 'Mark all read', 'mark-read', 'Check', 'plain', true, view.unread && !view.markReadPending ? '' : 'disabled');
+    return content(heading('Inbox', 'Mentions and workspace activity.', markAll) +
       (view.appUpdate ? card([row(`Omnix ${view.appUpdate} is available`, 'App update', 'Download', 'app-update')]) : '') +
       card([row('Mac agent activity', 'See sessions that need input, finished, or failed', 'Terminal', 'mobile-control-inbox')]) +
       segments + (view.inbox.length ? card(view.inbox.map(item => row(item.title, item.subtitle || date(item.updated), item.action.startsWith('mention:') ? 'Bell' : 'ListTodo', item.action, item.unread ? badge('Unread') : '')))
