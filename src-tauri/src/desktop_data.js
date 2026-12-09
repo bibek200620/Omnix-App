@@ -106,5 +106,26 @@ function desktopData(api, view) {
     return '/workspace';
   }
 
-  return { flags, taskStatus, decisionStatus, initiativeStatus, scoped, integration, route, array, viewRow: makeRow, records, detail, search, list, activityTarget };
+  function createMarkRead(send) {
+    let inflight = null;
+    return {
+      get pending() { return inflight !== null; },
+      run() {
+        if (inflight) return inflight;
+        let result;
+        try {
+          result = Promise.resolve(send());
+        } catch (error) {
+          return Promise.reject(error);
+        }
+        const promise = result.finally(() => {
+          if (inflight === promise) inflight = null;
+        });
+        inflight = promise;
+        return promise;
+      },
+    };
+  }
+
+  return { flags, taskStatus, decisionStatus, initiativeStatus, scoped, integration, route, array, viewRow: makeRow, records, detail, search, list, activityTarget, createMarkRead };
 }
