@@ -4,13 +4,9 @@ import test from 'node:test';
 import vm from 'node:vm';
 
 const dataSource = readFileSync(new URL('../src-tauri/src/desktop_data.js', import.meta.url), 'utf8');
-const desktopData = vm.runInNewContext('(' + dataSource.trim() + ')');
-
 const desktopViewsSource = readFileSync(new URL('../src-tauri/src/desktop_views.js', import.meta.url), 'utf8');
-const desktopViews = vm.runInNewContext('(' + desktopViewsSource.trim() + ')');
-
+const desktopUiSource = readFileSync(new URL('../src-tauri/src/desktop_ui.js', import.meta.url), 'utf8');
 const mobileViewsSource = readFileSync(new URL('../src-tauri/src/mobile_views.js', import.meta.url), 'utf8');
-const mobileViews = vm.runInNewContext('(' + mobileViewsSource.trim() + ')', { desktopViews });
 
 function deferred() {
   let resolve;
@@ -22,111 +18,263 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-test('createMarkRead deduplicates slow in-flight requests and shares the result', async () => {
-  const data = desktopData({}, {});
-  let calls = 0;
-  const request = deferred();
-  const markRead = data.createMarkRead(() => {
-    calls += 1;
-    return request.promise;
-  });
+function makeStorage() {
+  const values = new Map();
+  return {
+    getItem: key => (values.has(key) ? values.get(key) : null),
+    setItem: (key, value) => { values.set(key, String(value)); },
+    removeItem: key => { values.delete(key); },
+    clear: () => { values.clear(); },
+  };
+}
 
-  assert.equal(markRead.pending, false);
+function makeElement(tag = 'div') {
+  const listeners = new Map();
+  const element = {
+    tagName: String(tag).toUpperCase(),
+    id: '',
+    dataset: {},
+    style: { setProperty() {} },
+    classList: { add() {}, remove() {}, contains() { return false; } },
+    children: [],
+    textContent: '',
+    innerHTML: '',
+    hidden: false,
+    disabled: false,
+    open: false,
+    value: '',
+    append(...nodes) { element.children.push(...nodes); },
+    addEventListener(type, fn) { listeners.set(type, fn); },
+    removeEventListener() {},
+    setAttribute() {},
+    getAttribute() { return null; },
+    removeAttribute() {},
+    toggleAttribute() {},
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+    getElementById() { return null; },
+    getBoundingClientRect() { return { left: 0, top: 0, right: 100, bottom: 100 }; },
+    focus() {},
+    scrollIntoView() {},
+    close() { element.open = false; },
+    attachShadow() {
+      element.shadowRoot = makeElement('shadow-root');
+      element.shadowRoot.activeElement = null;
+      return element.shadowRoot;
+    },
+    listeners,
+  };
+  return element;
+}
 
-  const first = markRead.run();
-  const second = markRead.run();
-  const third = markRead.run();
+// Boot the real desktop UI in a vm context with a fake DOM and a fake
+// transport, on the inbox route, and hand back the controls a test needs to
+// drive the real mark-read click handler.
+async function bootInboxApp() {
+  const mentions = [
+    { id: 'm1', source_title: 'First mention', source_preview: 'Preview one', mentioned_by_name: 'Alice', created_at: '2026-12-10T00:00:00Z', read_at: null, source_url: 'https://www.omni-x.co.in/chat?conversation=c1' },
+    { id: 'm2', source_title: 'Second mention', source_preview: 'Preview two', mentioned_by_name: 'Bob', created_at: '2026-12-10T01:00:00Z', read_at: null, source_url: 'https://www.omni-x.co.in/chat?conversation=c2' },
+  ];
+  let patchCalls = 0;
+  const patchQueue = [];
+  const context = { user: 'u1', workspace: 'w1', profile: { display_name: 'Test User', username: 'test' } };
+  const transport = {
+    context: () => context,
+    sessionUser: () => context.user,
+    get: async url => {
+      if (url === '/profile') return { ...context.profile };
+      if (url === '/workspaces/hierarchy') return [{ id: 'w1', name: 'Workspace One' }];
+      if (url === '/workspaces/w1/mentions') return mentions;
+      if (url === '/workspaces/w1/activity') return [];
+      if (url === '/workspace-invites') return [];
+      if (url === '/conversations') return [];
+      if (url === '/workspaces/w1/mentions/unread-count') {
+        return { unread_count: mentions.filter(item => !item.read_at).length };
+      }
+      throw new Error('unexpected GET ' + url);
+    },
+    request: async (url, options) => {
+      if (url === '/workspaces/w1/mentions/read-all' && options?.method === 'PATCH') {
+        patchCalls += 1;
+        const next = deferred();
+        patchQueue.push(next);
+        return next.promise;
+      }
+      throw new Error('unexpected request ' + url);
+    },
+  };
 
-  assert.equal(calls, 1);
-  assert.equal(markRead.pending, true);
-  assert.strictEqual(second, first);
-  assert.strictEqual(third, first);
+  const created = [];
+  const doc = {
+    createElement: tag => {
+      const element = makeElement(tag);
+      created.push(element);
+      return element;
+    },
+    body: { append() {} },
+    documentElement: { hasAttribute: () => false },
+    addEventListener() {},
+    readyState: 'complete',
+    fonts: undefined,
+    hidden: false,
+  };
+  const sandbox = {
+    console,
+    // The vm context has no URL / structuredClone / AbortController of its
+    // own, so the outer realm's are supplied (the app needs all three).
+    URL,
+    structuredClone,
+    AbortController,
+    location: { origin: 'https://www.omni-x.co.in', href: 'https://www.omni-x.co.in/notifications', pathname: '/notifications', search: '', replace() {}, assign() {}, reload() {} },
+    history: { pushState() {}, replaceState() {}, state: null, back() {} },
+    navigator: { platform: 'Linux x86_64', onLine: true, clipboard: { writeText: async () => {} } },
+    localStorage: makeStorage(),
+    sessionStorage: makeStorage(),
+    document: doc,
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    setInterval: () => 0,
+    clearInterval: () => {},
+    addEventListener() {},
+  };
+  sandbox.window = sandbox;
+  sandbox.top = sandbox;
+  vm.createContext(sandbox);
 
-  const payload = { ok: true, count: 3 };
-  request.resolve(payload);
+  const desktopData = vm.runInContext('(' + dataSource.trim() + ')', sandbox);
+  const desktopViews = vm.runInContext('(' + desktopViewsSource.trim() + ')', sandbox);
+  const install = vm.runInContext('(' + desktopUiSource.trim() + ')', sandbox);
+  install('', {}, desktopViews, () => ({ panel: () => '' }), desktopData, () => transport, () => {}, '', 'web', '', undefined, '0.1.4');
 
-  const results = await Promise.all([first, second, third]);
-  assert.deepEqual(results, [payload, payload, payload]);
-  assert.equal(markRead.pending, false);
+  const host = created.find(element => element.id === 'omnix-desktop');
+  assert.ok(host, 'desktop host element was mounted');
+  const root = host.shadowRoot;
+  const canvas = root.children[1];
+  const feedback = root.children[3];
+  const click = root.listeners.get('click');
+  assert.equal(typeof click, 'function', 'click listener was registered on the shadow root');
+
+  const flush = async (times = 5) => {
+    for (let i = 0; i < times; i++) await new Promise(resolve => setImmediate(resolve));
+  };
+  for (let i = 0; i < 40; i++) {
+    await flush(2);
+    if (canvas.innerHTML.includes('Mark all read')) break;
+  }
+  assert.ok(canvas.innerHTML.includes('Mark all read'), 'inbox did not render the Mark all read button');
+
+  const markReadButton = () => {
+    const match = canvas.innerHTML.match(/<button[^>]*data-action="mark-read"[^>]*>([^<]*)<\/button>/);
+    assert.ok(match, 'mark-read button not found in rendered markup');
+    return { disabled: /disabled/.test(match[0]), label: match[1] };
+  };
+  const sidebarUnread = () => {
+    const match = canvas.innerHTML.match(/Inbox · (\d+)/);
+    return match ? Number(match[1]) : 0;
+  };
+  const unreadRows = () => (canvas.innerHTML.match(/record-row unread/g) || []).length;
+
+  return {
+    canvas,
+    feedback,
+    get patchCalls() { return patchCalls; },
+    flush,
+    markReadButton,
+    sidebarUnread,
+    unreadRows,
+    tapMarkRead({ disabled = false } = {}) {
+      const button = { dataset: { action: 'mark-read' }, disabled };
+      return click({ target: { closest: selector => (selector === 'button[data-action]' ? button : null) } });
+    },
+    resolvePatch() {
+      mentions.forEach(item => { item.read_at = '2026-12-10T02:00:00Z'; });
+      patchQueue.shift().resolve({ ok: true });
+    },
+    // Resolve every in-flight PATCH (in the correct code there is only ever
+    // one; draining the queue also keeps a duplicate-request regression from
+    // hanging the test on an unawaited second request).
+    resolveAllPatches() {
+      while (patchQueue.length) {
+        mentions.forEach(item => { item.read_at = '2026-12-10T02:00:00Z'; });
+        patchQueue.shift().resolve({ ok: true });
+      }
+    },
+    rejectPatch(error) {
+      patchQueue.shift().reject(error);
+    },
+  };
+}
+
+test('slow mark-all-read request through the real handler sends one request for repeated taps', async () => {
+  const app = await bootInboxApp();
+
+  assert.equal(app.patchCalls, 0);
+  assert.deepEqual(app.markReadButton(), { disabled: false, label: 'Mark all read' });
+  assert.equal(app.sidebarUnread(), 2);
+  assert.equal(app.unreadRows(), 2);
+
+  const first = app.tapMarkRead();
+  assert.equal(app.patchCalls, 1);
+  assert.deepEqual(app.markReadButton(), { disabled: true, label: 'Marking…' });
+
+  // Repeated taps while the request is pending send nothing. They are not
+  // awaited here: a tap that reaches the handler waits on the same
+  // in-flight request, so it can only settle once the request settles.
+  const disabledTap = app.tapMarkRead({ disabled: true });
+  const racingTap = app.tapMarkRead({ disabled: false });
+
+  app.resolveAllPatches();
+  await first;
+  await disabledTap;
+  await racingTap;
+  await app.flush(4);
+
+  assert.equal(app.patchCalls, 1);
+  assert.equal(app.sidebarUnread(), 0);
+  assert.equal(app.unreadRows(), 0);
+  assert.deepEqual(app.markReadButton(), { disabled: true, label: 'Mark all read' });
 });
 
-test('createMarkRead clears pending on failure, preserves unread state, and allows retry', async () => {
-  const data = desktopData({}, {});
-  let calls = 0;
-  const requests = [deferred(), deferred()];
-  const markRead = data.createMarkRead(() => {
-    const next = requests[calls];
-    calls += 1;
-    return next.promise;
-  });
+test('failed mark-all-read through the real handler keeps unread items and a retry resyncs the inbox', async () => {
+  const app = await bootInboxApp();
 
-  let mentions = [
-    { id: 'm1', read_at: null },
-    { id: 'm2', read_at: null },
-  ];
-  let markReadPending = false;
-  let refreshCount = 0;
-  const errors = [];
+  const first = app.tapMarkRead();
+  assert.equal(app.patchCalls, 1);
+  assert.deepEqual(app.markReadButton(), { disabled: true, label: 'Marking…' });
 
-  const unreadItems = () => mentions.filter(item => !item.read_at);
-  const isDisabled = () => unreadItems().length === 0 || markReadPending;
+  // First request fails: error surfaces as a toast, pending clears, the
+  // unread list is untouched and the button re-enables for a retry.
+  app.rejectPatch(new Error('Network error'));
+  await first;
+  await app.flush(4);
 
-  async function tapMarkAllRead() {
-    if (isDisabled() || markRead.pending) return;
-    markReadPending = true;
-    try {
-      await markRead.run();
-      mentions = mentions.map(item => ({ ...item, read_at: '2026-01-01T00:00:00Z' }));
-      refreshCount += 1;
-    } catch (error) {
-      errors.push(error);
-    } finally {
-      markReadPending = false;
-    }
-  }
-
-  // Initially enabled with 2 unread items.
-  assert.equal(isDisabled(), false);
-
-  // First tap enters pending state and disables the button.
-  const firstAttempt = tapMarkAllRead();
-  assert.equal(calls, 1);
-  assert.equal(markRead.pending, true);
-  assert.equal(isDisabled(), true);
-
-  // Repeated taps while pending are ignored.
-  await tapMarkAllRead();
-  assert.equal(calls, 1);
-
-  // First request fails: error surfaces, pending clears, unread list is untouched, button re-enables.
-  const failure = new Error('Network error');
-  requests[0].reject(failure);
-  await firstAttempt;
-
-  assert.equal(errors.length, 1);
-  assert.strictEqual(errors[0], failure);
-  assert.equal(markRead.pending, false);
-  assert.equal(refreshCount, 0);
-  assert.equal(unreadItems().length, 2);
-  assert.equal(isDisabled(), false);
+  assert.equal(app.patchCalls, 1);
+  assert.equal(app.sidebarUnread(), 2);
+  assert.equal(app.unreadRows(), 2);
+  assert.deepEqual(app.markReadButton(), { disabled: false, label: 'Mark all read' });
+  assert.equal(app.feedback.textContent, 'Check your connection and try again.');
 
   // Retry sends a new request and disables the button while in-flight.
-  const retryAttempt = tapMarkAllRead();
-  assert.equal(calls, 2);
-  assert.equal(markRead.pending, true);
-  assert.equal(isDisabled(), true);
+  const retry = app.tapMarkRead();
+  assert.equal(app.patchCalls, 2);
+  assert.deepEqual(app.markReadButton(), { disabled: true, label: 'Marking…' });
 
-  // Retry succeeds: unread list is updated and button stays disabled with 0 unread items.
-  requests[1].resolve({ ok: true });
-  await retryAttempt;
+  // Retry succeeds: the inbox resyncs instead of staying stale.
+  app.resolvePatch();
+  await retry;
+  await app.flush(4);
 
-  assert.equal(markRead.pending, false);
-  assert.equal(refreshCount, 1);
-  assert.equal(unreadItems().length, 0);
-  assert.equal(isDisabled(), true);
+  assert.equal(app.patchCalls, 2);
+  assert.equal(app.sidebarUnread(), 0);
+  assert.equal(app.unreadRows(), 0);
+  assert.deepEqual(app.markReadButton(), { disabled: true, label: 'Mark all read' });
 });
 
 test('desktop and mobile inbox views reflect pending and retry states on Mark all read', () => {
+  const desktopViews = vm.runInNewContext('(' + desktopViewsSource.trim() + ')');
+  const mobileViews = vm.runInNewContext('(' + mobileViewsSource.trim() + ')', { desktopViews });
+
   const desktop = desktopViews({});
   const mobile = mobileViews({});
   const baseView = { tab: 'All activity', inbox: [], unread: 2, markReadPending: false };
