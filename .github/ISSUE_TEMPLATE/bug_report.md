@@ -9,6 +9,9 @@ about: Report something that does not work as expected
 
 - Omnix version or commit
 - OS, version, and device
+- App mode: Omnix or Omux (if applicable)
+- Mac host version (if using Omux)
+- Connection path: local network or Tailscale (if using Omux)
 
 ## Steps to reproduce
 
