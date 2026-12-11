@@ -54,7 +54,7 @@ On mobile, tap the workspace name to switch spaces and expand a parent workspace
 
 ## Connect your phone to Omux
 
-[Omux](https://github.com/bibek200620/omux) runs the terminal sessions on your Mac.
+[Omux](https://github.com/bibek200620/omux) runs the terminal sessions on your Mac. For a full step-by-step walkthrough, see the [Omux phone connection guide](docs/omux-phone-guide.md).
 
 1. On the Mac, open **Mobile Access**, enable it, and create an invitation. Choose an address your phone can reach on your local network or through Tailscale.
 2. On your phone, open the app mode menu at the top left, choose **Omux**, and select **Add device**. Scan the QR code or paste the invitation link.
