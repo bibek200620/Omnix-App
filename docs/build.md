@@ -32,6 +32,16 @@ The installer is under `src-tauri/target/release/bundle/nsis/` with the default 
 
 Use Android Studio or the Android command-line tools, a supported JDK, and the Android SDK and NDK. Install the SDK platform declared by `compileSdk` in the [Gradle configuration](../src-tauri/gen/android/app/build.gradle.kts). The app runs on Android 8.0 (API 26) and later. Set `ANDROID_HOME` and `NDK_HOME` as described in the [Android prerequisites](https://v2.tauri.app/start/prerequisites/#android).
 
+Before the ARM64 build, run the read-only prerequisite check from the repository root with Python 3:
+
+```sh
+python3 scripts/check_android_prerequisites.py
+```
+
+It checks for a JDK with `javac` 17 or newer, the SDK platform declared in Gradle, the NDK directory, and the installed ARM64 Rust target. Missing prerequisites are reported with suggested fixes and a nonzero exit status. This is a preflight check, not a substitute for a full build.
+
+Run the checker’s synthetic-environment tests with `python3 -m unittest discover -s scripts -p test_check_android_prerequisites.py`.
+
 ```sh
 rustup target add aarch64-linux-android
 npm run tauri -- android build --debug --apk --target aarch64
