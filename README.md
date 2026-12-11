@@ -15,6 +15,17 @@
 
 Omnix gives engineering teams one workspace for technical documents, discussions, decisions, and tasks. Search your team's sources, ask questions about them, and open the evidence behind an answer. On Android and iOS, switch to **Omux** to work with terminal sessions running on your Mac.
 
+## Try Omnix
+
+1. **Choose how to start:**
+   - **Web (fastest):** [Open the hosted workspace](https://www.omni-x.co.in/) in your browser.
+   - **Installed build:** Check [Download](#download) for verified release packages (macOS Apple silicon DMG, Android ARM64 APK).
+   - **From source:** Use the [Build from source](#build-from-source) section and [build guide](docs/build.md) if your platform does not have a prebuilt release or you are developing locally.
+2. **Prerequisites:** Live workspace features require an Omnix account and access to a workspace.
+3. **First task:** Sign in, select your workspace, ask a question in chat about one of your team's sources, and open a linked citation to inspect the supporting evidence.
+
+*New to Omnix? Let us know what you would click first and which instruction you would change.*
+
 ## Screenshots
 
 <p align="center">
