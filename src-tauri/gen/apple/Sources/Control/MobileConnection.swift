@@ -24,7 +24,7 @@ final class MobileConnection {
     @ObservationIgnored private let client = RemoteTerminalClient()
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var generation = UUID()
-    @ObservationIgnored private var selected: UUID?
+    @ObservationIgnored private(set) var selected: UUID?
     @ObservationIgnored private var inputRequest: UUID?
     @ObservationIgnored private var deviceID: String?
     @ObservationIgnored private var drafts: [DraftKey: String] = [:]
@@ -76,6 +76,14 @@ final class MobileConnection {
         }
     }
 
+    func reconnectToSavedMac() {
+        guard state == .disconnected, let saved = PairingKeychain.load(),
+              let pairing = try? SessionPairing(link: saved), !pairing.isInvitation else { return }
+        pairingLink = saved
+        remembersMac = true
+        connect()
+    }
+
     func disconnect() {
         reset(error: nil)
     }
@@ -115,9 +123,16 @@ final class MobileConnection {
         drafts[DraftKey(device: deviceID, session: id)] = text.isEmpty ? nil : text
     }
 
-    func send(_ bytes: Data, to id: UUID) async -> Bool {
+    func send(_ bytes: Data, to id: UUID, approval: UUID? = nil) async -> Bool {
         guard state == .connected, !isViewOnly, selected == id, !sending,
-              terminals.contains(where: { $0.id == id && $0.isRunning }) else { return false }
+              let terminal = terminals.first(where: { $0.id == id && $0.isRunning }),
+              !terminal.needsMacReview else { return false }
+        if let approval {
+            guard terminal.canApproveCodexPermission == true, terminal.attentionID == approval,
+                  screen?.session.canApproveCodexPermission == true, screen?.session.attentionID == approval else { return false }
+        } else if terminal.codexAction == "permission" {
+            return false
+        }
 
         let request = UUID()
         inputRequest = request
@@ -130,7 +145,7 @@ final class MobileConnection {
             }
         }
         do {
-            try await client.send(bytes, to: id)
+            try await client.send(bytes, to: id, attention: approval)
             return inputRequest == request
         } catch {
             if inputRequest == request, selected == id {
@@ -154,7 +169,7 @@ final class MobileConnection {
             outputError = nil
             return
         }
-        if terminal.requiresMacReview == true {
+        if terminal.needsMacReview {
             screen = nil
             outputError = "Review this request in Omux on your Mac."
             return

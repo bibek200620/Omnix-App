@@ -54,7 +54,7 @@ final class TerminalClient implements Closeable {
     private OutputStream output;
 
     record Terminal(String id, String title, String directory, boolean running, String activity, String attentionId,
-                    boolean supportsAttachments, String codexAction, boolean requiresMacReview) {
+                    boolean supportsAttachments, String codexAction, boolean requiresMacReview, boolean canApproveCodexPermission) {
         String status() {
             if (!running) return "Exited";
             return switch (activity) {
@@ -198,7 +198,8 @@ final class TerminalClient implements Closeable {
             terminals.add(new Terminal(item.getString("id"), title.isEmpty() ? "Terminal" : title,
                     item.getString("directory"), item.getBoolean("isRunning"),
                     item.optString("activity", ""), item.optString("attentionID", ""),
-                    item.optBoolean("supportsAttachments"), item.optString("codexAction", ""), item.optBoolean("requiresMacReview")));
+                    item.optBoolean("supportsAttachments"), item.optString("codexAction", ""), item.optBoolean("requiresMacReview"),
+                    item.optBoolean("canApproveCodexPermission")));
         }
         return terminals;
     }
