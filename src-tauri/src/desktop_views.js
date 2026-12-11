@@ -144,7 +144,8 @@ function desktopViews(icons) {
 
   function inbox(view) {
     const update = view.appUpdate ? `<div class="card record-list">${row(`Omnix ${view.appUpdate} is available`, 'App update', 'Download', 'app-update')}</div>` : '';
-    return `<main class="content inbox">${heading('Inbox', 'Review mentions, invitations, and workspace activity.', button('Mark all read', 'mark-read', 'Check', '', false, view.unread ? '' : 'disabled'))}${update}${segments(['All activity', 'Unread', 'Mentions'], view.tab || 'All activity')}${view.inbox.length ? `<div class="card record-list">${view.inbox.map(item => row(item.title, item.subtitle, '', item.action, `<small>${date(item.updated)}</small>`, item.unread ? 'unread' : '')).join('')}</div>` : state('Inbox', 'You’re caught up', 'There’s no unread activity.', button('All activity', 'tab:All activity'))}</main>`;
+    const markAll = button(view.markReadPending ? 'Marking…' : 'Mark all read', 'mark-read', 'Check', '', false, view.unread && !view.markReadPending ? '' : 'disabled');
+    return `<main class="content inbox">${heading('Inbox', 'Review mentions, invitations, and workspace activity.', markAll)}${update}${segments(['All activity', 'Unread', 'Mentions'], view.tab || 'All activity')}${view.inbox.length ? `<div class="card record-list">${view.inbox.map(item => row(item.title, item.subtitle, '', item.action, `<small>${date(item.updated)}</small>`, item.unread ? 'unread' : '')).join('')}</div>` : state('Inbox', 'You’re caught up', 'There’s no unread activity.', button('All activity', 'tab:All activity'))}</main>`;
   }
 
   function workspaces(view) {

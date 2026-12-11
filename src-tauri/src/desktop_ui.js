@@ -10,6 +10,7 @@ function installOmnixDesktop(css, icons, makeViews, makeSettings, makeData, crea
   const api = { ...transport, get: cachedGet };
   const v = makeViews(icons);
   const data = makeData(api, v);
+  const markRead = data.createMarkRead(() => request(resource('mentions/read-all'), { method: 'PATCH' }));
   const settings = makeSettings(icons);
   const desktopRoutes = new Set(Object.keys(v.labels));
   const settingsTabs = { '': 'Personal info', workspace: 'Workspace', appearance: 'Appearance', themes: 'Themes', terms: 'Terms' };
@@ -29,7 +30,7 @@ function installOmnixDesktop(css, icons, makeViews, makeSettings, makeData, crea
     path: homeRoute, route: homeRoute, phone, user: '', workspace: null, workspaces: [], profile: null,
     appUpdate: !phone && releaseVersion.test(savedUpdate) ? savedUpdate : '',
     appUpdateChannel: '', appUpdateNotes: '',
-    recents: [], unread: 0, collapsed: false, channel: null, thread: null, messages: [],
+    recents: [], unread: 0, markReadPending: false, collapsed: false, channel: null, thread: null, messages: [],
     draft: '', attachments: [], streaming: false, busy: false, evidence: '', sourceTab: 'Evidence',
     board: false, query: '', tab: '', filter: '', sort: '', period: '', work: [], attention: [], inbox: [], channels: [],
   };
@@ -1251,7 +1252,20 @@ function installOmnixDesktop(css, icons, makeViews, makeSettings, makeData, crea
           refreshSidebar();
           break;
         }
-        case 'mark-read': await request(resource('mentions/read-all'), { method: 'PATCH' }); loadPage(); refreshSidebar(); break;
+        case 'mark-read': {
+          if (state.markReadPending || markRead.pending) break;
+          state.markReadPending = true;
+          render();
+          try {
+            await markRead.run();
+            await loadPage();
+            await refreshSidebar();
+          } finally {
+            state.markReadPending = false;
+            render();
+          }
+          break;
+        }
         case 'invitations': await invitationList(); break;
         case 'invitation': await acceptInvite(value); break;
         case 'download': await download(value); break;
