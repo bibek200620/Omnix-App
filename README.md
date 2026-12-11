@@ -60,6 +60,8 @@ On mobile, tap the workspace name to switch spaces and expand a parent workspace
 2. On your phone, open the app mode menu at the top left, choose **Omux**, and select **Add device**. Scan the QR code or paste the invitation link.
 3. Enter the phone's confirmation code in **Mobile Access** on your Mac. Open a paired terminal from the phone.
 
+When you reopen Omux mode, the app reconnects using your saved pairing if the Mac is reachable and unlocked. To respond to a Codex terminal permission prompt from your phone, enable **Allow Codex approvals** for this full-control phone in **Mobile Access** on your Mac. Read the prompt on your phone, then use the arrow keys and **Return** to choose.
+
 On Android, the Agent inbox shows paired terminals that need attention. For network setup and pairing permissions, see the [Omux pairing guide](https://github.com/bibek200620/omux/blob/main/docs/user-guide.md#pair-a-phone).
 
 To start the CLI from a terminal, install it on the Mac and choose **Options → Start Omnix CLI** on the phone. [Omnix CLI](https://github.com/bibek200620/Omnix-CLI)

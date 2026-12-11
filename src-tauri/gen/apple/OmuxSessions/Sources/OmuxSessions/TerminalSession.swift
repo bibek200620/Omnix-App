@@ -10,6 +10,14 @@ public struct TerminalSessionInfo: Codable, Sendable, Equatable, Identifiable {
     public var isRunning: Bool
     public var activity: String?
     public var requiresMacReview: Bool?
+    public var codexAction: String?
+    public var attentionID: UUID?
+    public var canApproveCodexPermission: Bool?
+
+    public var needsMacReview: Bool {
+        requiresMacReview == true || codexAction == "auth"
+            || (codexAction == "permission" && canApproveCodexPermission != true)
+    }
 
     public init(id: UUID, workspaceID: UUID, title: String, directory: String,
                 columns: Int, rows: Int, isRunning: Bool) {

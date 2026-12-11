@@ -77,6 +77,7 @@ struct RemoteRequest: Codable {
     let operation: Operation
     let sessionID: UUID?
     let bytes: Data?
+    var attentionID: UUID? = nil
     var includeScrollback: Bool? = nil
 }
 

@@ -16,10 +16,13 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
 
-record TerminalFrame(String text, int foreground, int background, List<Run> runs) {
+record TerminalFrame(String text, int foreground, int background, List<Run> runs, String approvalAttention) {
     record Run(int start, int length, int foreground, int background, int style) {}
 
     static TerminalFrame decode(JSONObject snapshot) throws JSONException {
+        JSONObject session = snapshot.optJSONObject("session");
+        String approvalAttention = session != null && session.optBoolean("canApproveCodexPermission")
+                ? session.optString("attentionID", "") : "";
         StringBuilder history = new StringBuilder();
         JSONArray previous = snapshot.optJSONArray("scrollback");
         if (previous != null) {
@@ -44,7 +47,7 @@ record TerminalFrame(String text, int foreground, int background, List<Run> runs
                 }
             }
             return new TerminalFrame(history.append(text).toString(), rgb(appearance, "foreground", 0), rgb(appearance, "background", 0),
-                    java.util.Collections.unmodifiableList(runs));
+                    java.util.Collections.unmodifiableList(runs), approvalAttention);
         }
         JSONArray lines = snapshot.getJSONArray("lines");
         int end = lines.length();
@@ -54,7 +57,7 @@ record TerminalFrame(String text, int foreground, int background, List<Run> runs
             if (index != 0) text.append('\n');
             text.append(lines.getString(index));
         }
-        return new TerminalFrame(text.toString(), 0, 0, java.util.Collections.emptyList());
+        return new TerminalFrame(text.toString(), 0, 0, java.util.Collections.emptyList(), approvalAttention);
     }
 
     CharSequence styledText() {

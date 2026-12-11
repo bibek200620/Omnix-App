@@ -62,27 +62,19 @@ struct ControlView: View {
         }
         .id(connection.state == .connected)
         .tint(controlAccent)
-        .task {
-            guard let target = reconnectTo else { return }
-            if target.device == pairingFingerprint {
-                connection.connect()
-            } else {
-                reconnectTo = nil
-            }
-        }
         .onChange(of: connection.state) { _, state in
             if state == .disconnected {
                 restoredTerminal = nil
-                reconnectTo = nil
             } else if state == .connected, let target = reconnectTo {
                 reconnectTo = nil
-                if connection.terminals.contains(where: { $0.id == target.id }) {
+                if target.device == pairingFingerprint, connection.terminals.contains(where: { $0.id == target.id }) {
                     restoredTerminal = target.id
                 }
             }
         }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
+            connection.reconnectToSavedMac()
             while !Task.isCancelled {
                 if connection.state == .disconnected {
                     await account.refreshDevices()
@@ -91,7 +83,12 @@ struct ControlView: View {
             }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { connection.disconnect() }
+            if phase == .background {
+                if let id = connection.selected, let device = pairingFingerprint, connection.remembersMac {
+                    reconnectTo = ResumeTerminal(account: workspaceUser, device: device, id: id)
+                }
+                connection.disconnect()
+            }
         }
         .onDisappear { connection.disconnect() }
     }
@@ -589,7 +586,9 @@ private struct TerminalDetail: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .padding(12)
-                } else if terminal.isRunning && connection.outputError == nil {
+                } else if terminal.isRunning && terminal.codexAction == "permission" && terminal.canApproveCodexPermission == true {
+                    approvalControls
+                } else if terminal.isRunning && connection.outputError == nil && !terminal.needsMacReview {
                     controls
                 } else if terminal.isRunning {
                     EmptyView()
@@ -625,6 +624,32 @@ private struct TerminalDetail: View {
             connection.updateDraft(value, for: terminalID)
         }
         .onDisappear { connection.select(nil) }
+    }
+
+    private var approvalControls: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(connection.inputError ?? "Review the Codex request. Use the arrow keys and Return to choose.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            HStack {
+                approvalKey("Up", "\u{1B}[A")
+                approvalKey("Down", "\u{1B}[B")
+                approvalKey("Return", "\r")
+                approvalKey("Esc", "\u{1B}")
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding(12)
+    }
+
+    private func approvalKey(_ label: String, _ value: String) -> some View {
+        Button(label) {
+            guard let attention = terminal?.attentionID else { return }
+            Task { _ = await connection.send(Data(value.utf8), to: terminalID, approval: attention) }
+        }
+        .disabled(!canSend || terminal?.attentionID == nil
+                  || connection.screen?.session.canApproveCodexPermission != true
+                  || connection.screen?.session.attentionID != terminal?.attentionID)
     }
 
     private var controls: some View {

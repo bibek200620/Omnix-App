@@ -105,6 +105,7 @@ public final class ControlActivity extends ComponentActivity {
     private boolean inbox;
     private String replyAttention;
     private String nativeAction = "";
+    private boolean reviewingOnMac;
     private boolean replied;
     private String openedAttention;
     private boolean openNotificationAfterRefresh;
@@ -348,7 +349,11 @@ public final class ControlActivity extends ComponentActivity {
         pushRenewed = false;
         renewPushIfNeeded();
         if (connected) scheduleRefresh(0);
-        else {
+        else if (client == null && panel == Panel.DEVICES && remembered
+                && isCurrentPairing(savedPairingLink) && !needsLocalNetworkPermission()) {
+            pairingLink = savedPairingLink;
+            connect();
+        } else {
             scheduleDiscovery(0);
         }
     }
@@ -514,6 +519,7 @@ public final class ControlActivity extends ComponentActivity {
     private void openTerminal(TerminalClient.Terminal terminal) {
         currentId = terminal.id();
         nativeAction = terminal.codexAction();
+        reviewingOnMac = requiresMac(terminal);
         PendingReply pending = pendingReplies.get(draftKey(terminal.id()));
         replyAttention = pending != null ? pending.attention()
                 : "blocked".equals(terminal.activity()) && !terminal.attentionId().isEmpty() ? terminal.attentionId() : null;
@@ -1190,7 +1196,6 @@ public final class ControlActivity extends ComponentActivity {
             List<Pairing> routes = connectedRoutes;
             String device = deviceID;
             boolean guest = !accountConnection;
-            openedAttention = replyAttention;
             openNotificationAfterRefresh = false;
             attempt.close();
             client = null;
@@ -1237,10 +1242,11 @@ public final class ControlActivity extends ComponentActivity {
                         if (currentId == null && changed && panel == Panel.DEVICES) showTerminals();
                         if (currentId != null && currentId.equals(selectedId) && panel == Panel.DEVICES) {
                             var terminal = selectedTerminal();
-                            if (terminal != null && (terminal.requiresMacReview() || !terminal.codexAction().isEmpty() || !nativeAction.isEmpty())
-                                    && (!nativeAction.equals(terminal.codexAction())
-                                        || !java.util.Objects.equals(replyAttention,
-                                            terminal.attentionId().isEmpty() ? null : terminal.attentionId()))) {
+                            if (terminal != null && (reviewingOnMac != requiresMac(terminal)
+                                    || ((!terminal.codexAction().isEmpty() || !nativeAction.isEmpty())
+                                        && (!nativeAction.equals(terminal.codexAction())
+                                            || !java.util.Objects.equals(replyAttention,
+                                                terminal.attentionId().isEmpty() ? null : terminal.attentionId()))))) {
                                 openTerminal(terminal);
                             }
                             updateTerminal(screen);
@@ -1403,17 +1409,24 @@ public final class ControlActivity extends ComponentActivity {
                     : "Review the request in Codex. Use the arrow keys and Return to choose.", 14, colors.secondary());
             place(composer, guidance, 4);
         }
-        if ("question".equals(nativeAction)) key("Queued questions", "\u001b[1;2D");
-        key("Return", "\r");
-        key("Ctrl-C", "\u0003");
-        key("Esc", "\u001b");
-        key("Up", "\u001b[A");
-        key("Down", "\u001b[B");
-        key("Tab", "\t");
-        if (!nativeAction.isEmpty()) key("Shift-Tab", "\u001b[Z");
-        key("Left", "\u001b[D");
-        key("Right", "\u001b[C");
-        key("Ctrl-L", "\u000c");
+        if ("permission".equals(nativeAction)) {
+            key("Up", "\u001b[A");
+            key("Down", "\u001b[B");
+            key("Return", "\r");
+            key("Esc", "\u001b");
+        } else {
+            if ("question".equals(nativeAction)) key("Queued questions", "\u001b[1;2D");
+            key("Return", "\r");
+            key("Ctrl-C", "\u0003");
+            key("Esc", "\u001b");
+            key("Up", "\u001b[A");
+            key("Down", "\u001b[B");
+            key("Tab", "\t");
+            if (!nativeAction.isEmpty()) key("Shift-Tab", "\u001b[Z");
+            key("Left", "\u001b[D");
+            key("Right", "\u001b[C");
+            key("Ctrl-L", "\u000c");
+        }
         composer.addView(toolbar);
         toolbar.setVisibility(canWrite(terminal) ? View.VISIBLE : View.GONE);
 
@@ -1487,7 +1500,8 @@ public final class ControlActivity extends ComponentActivity {
         send.setEnabled(canWrite(terminal) && running && !sending && promptAvailable && !waitingForReceipt);
         input.setEnabled(canWrite(terminal) && running && promptAvailable && !waitingForReceipt);
         for (int index = 0; index < keys.getChildCount(); index++) {
-            keys.getChildAt(index).setEnabled(canWrite(terminal) && running && !sending && promptAvailable && !waitingForReceipt);
+            keys.getChildAt(index).setEnabled(canWrite(terminal) && running && !sending && promptAvailable
+                    && !waitingForReceipt && hasCurrentApprovalScreen());
         }
     }
 
@@ -1495,8 +1509,14 @@ public final class ControlActivity extends ComponentActivity {
         return client != null && !client.isViewOnly() && terminal != null && !requiresMac(terminal);
     }
 
+    private boolean hasCurrentApprovalScreen() {
+        return !"permission".equals(nativeAction) || (replyAttention != null && renderedFrame != null
+                && replyAttention.equals(renderedFrame.approvalAttention()));
+    }
+
     private static boolean requiresMac(TerminalClient.Terminal terminal) {
-        return terminal != null && (terminal.requiresMacReview() || "permission".equals(terminal.codexAction()) || "auth".equals(terminal.codexAction()));
+        return terminal != null && (terminal.requiresMacReview() || "auth".equals(terminal.codexAction())
+                || ("permission".equals(terminal.codexAction()) && !terminal.canApproveCodexPermission()));
     }
 
     private void showInputStatus(String message) {
@@ -1527,7 +1547,7 @@ public final class ControlActivity extends ComponentActivity {
     private void submit(String value, String draft) {
         TerminalClient attempt = client;
         TerminalClient.Terminal terminal = selectedTerminal();
-        if (attempt == null || !canWrite(terminal) || !terminal.running() || sending) return;
+        if (attempt == null || !canWrite(terminal) || !terminal.running() || sending || !hasCurrentApprovalScreen()) return;
         if (replyAttention != null && !replyAttention.equals(terminal.attentionId())) return;
         DraftKey key = draftKey(terminal.id());
         if (pendingReplies.containsKey(key)) return;
