@@ -151,10 +151,56 @@ public final class RemoteTerminalClient {
         _ = try await request(.input, sessionID: id, bytes: bytes, attentionID: attention)
     }
 
-    private func request(_ operation: RemoteRequest.Operation, sessionID: UUID? = nil, bytes: Data? = nil, attentionID: UUID? = nil, includeScrollback: Bool? = nil, timeout: Duration = .seconds(8)) async throws -> RemoteReply {
+    public enum UploadConflict: String, Sendable { case ask, keepBoth, replace }
+
+    public func decideCommandPermission(to terminal: UUID, attention: UUID, review: CommandPermissionReview,
+                                        approve: Bool) async throws {
+        let reply = try await request(.commandPermission, sessionID: terminal, attentionID: attention,
+                                      approvalToken: review.token, approveCommand: approve)
+        guard reply.accepted == true else { throw RemoteSessionError.invalidMessage }
+    }
+
+    public func upload(_ file: URL, named name: String, to id: UUID, folder: String,
+                       conflict: UploadConflict, progress: (Int) -> Void) async throws -> String? {
+        let securityScoped = file.startAccessingSecurityScopedResource()
+        defer { if securityScoped { file.stopAccessingSecurityScopedResource() } }
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        _ = try await request(.attachmentStart, sessionID: id, attachmentName: name,
+                              uploadFolder: folder, uploadConflict: conflict.rawValue)
+        do {
+            var total = 0
+            while let chunk = try handle.read(upToCount: 256 * 1024), !chunk.isEmpty {
+                try Task.checkCancellation()
+                total += chunk.count
+                guard total <= 16 * 1024 * 1024 else {
+                    throw RemoteSessionError.rejected("Choose a file up to 16 MB.")
+                }
+                _ = try await request(.attachmentChunk, sessionID: id, bytes: chunk)
+                progress(total)
+            }
+            try Task.checkCancellation()
+            let result = try await request(.attachmentFinish, sessionID: id)
+            if result.uploadNameConflict == true { return nil }
+            guard let name = result.uploadedName else { throw RemoteSessionError.invalidMessage }
+            return name
+        } catch {
+            _ = try? await request(.attachmentCancel, sessionID: id)
+            throw error
+        }
+    }
+
+    private func request(_ operation: RemoteRequest.Operation, sessionID: UUID? = nil, bytes: Data? = nil,
+                         attentionID: UUID? = nil, includeScrollback: Bool? = nil, attachmentName: String? = nil,
+                         uploadFolder: String? = nil, uploadConflict: String? = nil, approvalToken: Data? = nil,
+                         approveCommand: Bool? = nil,
+                         timeout: Duration = .seconds(8)) async throws -> RemoteReply {
         guard connected, let peer, pending.count < 8 else { throw RemoteSessionError.disconnected }
         let id = UUID()
-        let request = RemoteRequest(id: id, operation: operation, sessionID: sessionID, bytes: bytes, attentionID: attentionID, includeScrollback: includeScrollback)
+        let request = RemoteRequest(id: id, operation: operation, sessionID: sessionID, bytes: bytes,
+                                    attentionID: attentionID, includeScrollback: includeScrollback,
+                                    attachmentName: attachmentName, uploadFolder: uploadFolder, uploadConflict: uploadConflict,
+                                    approvalToken: approvalToken, approveCommand: approveCommand)
         let reply = try await withCheckedThrowingContinuation { continuation in
             pending[id] = continuation
             timeouts[id] = Task { [weak self, weak peer] in

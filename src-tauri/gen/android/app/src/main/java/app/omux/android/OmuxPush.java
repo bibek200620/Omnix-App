@@ -103,11 +103,19 @@ public final class OmuxPush extends FirebaseMessagingService {
                 .putExtra(OWNER, owner).putExtra(DEVICE, device).putExtra(TERMINAL, terminal).putExtra(EVENT, event);
         PendingIntent open = PendingIntent.getActivity(this, 0, target,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        manager.notify(event, 1, new Notification.Builder(this, CHANNEL)
+        Notification.Builder notification = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_notify_more)
                 .setContentTitle(title).setContentText(detail)
                 .setStyle(new Notification.BigTextStyle().bigText(detail))
-                .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(open).build());
+                .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(open);
+        if ("blocked".equals(status)) {
+            Intent reply = new Intent(target).setData(Uri.parse("omnix-control://push/" + event + "/reply"))
+                    .putExtra(TerminalNotificationActions.REPLY, true);
+            notification.addAction(new Notification.Action.Builder(null, "Reply",
+                    PendingIntent.getActivity(this, 0, reply, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)).build());
+        }
+        notification.addAction(TerminalNotificationActions.markRead(this, owner, event));
+        TerminalNotifications.postIfUnread(this, owner, event, 1, notification.build());
     }
 
     private static boolean validID(String value) {

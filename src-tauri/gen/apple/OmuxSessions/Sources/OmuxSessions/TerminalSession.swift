@@ -1,5 +1,10 @@
 import Foundation
 
+public struct CommandPermissionReview: Codable, Sendable, Equatable {
+    public let summary: String
+    public let token: Data
+}
+
 public struct TerminalSessionInfo: Codable, Sendable, Equatable, Identifiable {
     public let id: UUID
     public let workspaceID: UUID
@@ -13,6 +18,8 @@ public struct TerminalSessionInfo: Codable, Sendable, Equatable, Identifiable {
     public var codexAction: String?
     public var attentionID: UUID?
     public var canApproveCodexPermission: Bool?
+    public var supportsWorkspaceUploads: Bool?
+    public var commandPermissionReview: CommandPermissionReview?
 
     public var needsMacReview: Bool {
         requiresMacReview == true || codexAction == "auth"

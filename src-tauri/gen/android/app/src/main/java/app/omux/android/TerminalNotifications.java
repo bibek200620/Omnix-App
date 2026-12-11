@@ -1,5 +1,7 @@
 package app.omux.android;
 
+import android.app.Notification;
+import android.app.NotificationManager;
 import android.content.Context;
 import android.content.SharedPreferences;
 
@@ -8,8 +10,10 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 final class TerminalNotifications {
     private static final int LIMIT = 100;
@@ -49,18 +53,19 @@ final class TerminalNotifications {
     static synchronized boolean remember(Context context, String owner, List<Event> incoming) {
         if (owner == null || owner.isEmpty() || incoming.isEmpty()) return false;
         var events = load(context, owner);
+        var deleted = deleted(context, owner);
         boolean changed = false;
         for (Event item : incoming) {
-            if (item == null || item.detail() == null) continue;
-            Event prior = events.get(item.id());
+            if (item == null || item.detail() == null || deleted.contains(key(item.id()))) continue;
+            Event prior = events.get(key(item.id()));
             if (prior != null && (item.title().isEmpty() || item.title().equals(prior.title())
                     && item.detail().equals(prior.detail()) && item.device().equalsIgnoreCase(prior.device()))) continue;
             Event saved = prior == null ? item : new Event(item.id(), item.device(), item.terminal(), item.title(),
                     item.detail(), prior.time(), prior.read());
-            events.put(item.id(), saved);
+            events.put(key(item.id()), saved);
             changed = true;
         }
-        if (changed) save(context, owner, events);
+        if (changed) save(context, owner, events, null);
         return changed;
     }
 
@@ -73,15 +78,65 @@ final class TerminalNotifications {
     static synchronized void markRead(Context context, String owner, String id) {
         if (owner == null || owner.isEmpty()) return;
         var events = load(context, owner);
+        var dismissed = new LinkedHashSet<String>();
         boolean changed = false;
         for (Event item : events.values()) {
-            if (!item.read() && (id == null || id.equals(item.id()))) {
-                events.put(item.id(), new Event(item.id(), item.device(), item.terminal(), item.title(),
-                        item.detail(), item.time(), true));
-                changed = true;
+            if (id == null || id.equalsIgnoreCase(item.id())) {
+                dismissed.add(key(item.id()));
+                if (!item.read()) {
+                    events.put(key(item.id()), new Event(item.id(), item.device(), item.terminal(), item.title(),
+                            item.detail(), item.time(), true));
+                    changed = true;
+                }
             }
         }
-        if (changed) save(context, owner, events);
+        if (changed) save(context, owner, events, null);
+        dismiss(context, dismissed);
+    }
+
+    static synchronized void delete(Context context, String owner, String id) {
+        if (owner == null || owner.isEmpty()) return;
+        var events = load(context, owner);
+        var deleted = deleted(context, owner);
+        var dismissed = new LinkedHashSet<String>();
+        events.values().removeIf(event -> {
+            if (id != null && !id.equalsIgnoreCase(event.id())) return false;
+            dismissed.add(key(event.id()));
+            return true;
+        });
+        deleted.addAll(dismissed);
+        while (deleted.size() > 500) deleted.remove(deleted.iterator().next());
+        save(context, owner, events, deleted);
+        dismiss(context, dismissed);
+    }
+
+    static synchronized void postIfUnread(Context context, String owner, String id, int notificationID,
+                                          Notification notification) {
+        Event event = load(context, owner).get(key(id));
+        if (event != null && !event.read()) {
+            context.getSystemService(NotificationManager.class).notify(id, notificationID, notification);
+        }
+    }
+
+    private static LinkedHashSet<String> deleted(Context context, String owner) {
+        var values = new LinkedHashSet<String>();
+        try {
+            JSONArray stored = new JSONArray(preferences(context).getString("deleted:" + key(owner), "[]"));
+            for (int index = 0; index < stored.length(); index++) values.add(stored.getString(index));
+        } catch (JSONException ignored) {}
+        return values;
+    }
+
+    private static void dismiss(Context context, Set<String> ids) {
+        if (ids.isEmpty()) return;
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        for (var notification : manager.getActiveNotifications()) {
+            String channel = notification.getNotification().getChannelId();
+            if (notification.getTag() != null && ids.contains(key(notification.getTag()))
+                    && ("omux-push".equals(channel) || "control-inbox".equals(channel))) {
+                manager.cancel(notification.getTag(), notification.getId());
+            }
+        }
     }
 
     private static LinkedHashMap<String, Event> load(Context context, String owner) {
@@ -92,7 +147,7 @@ final class TerminalNotifications {
                 JSONObject value = stored.getJSONObject(index);
                 Event event = new Event(value.getString("id"), value.getString("device"), value.getString("terminal"),
                         value.getString("title"), value.getString("detail"), value.getLong("time"), value.getBoolean("read"));
-                events.put(event.id(), event);
+                events.put(key(event.id()), event);
             }
         } catch (JSONException ignored) {
             events.clear();
@@ -100,7 +155,7 @@ final class TerminalNotifications {
         return events;
     }
 
-    private static void save(Context context, String owner, LinkedHashMap<String, Event> events) {
+    private static void save(Context context, String owner, LinkedHashMap<String, Event> events, Set<String> deleted) {
         while (events.size() > LIMIT) events.remove(events.keySet().iterator().next());
         JSONArray output = new JSONArray();
         try {
@@ -112,7 +167,9 @@ final class TerminalNotifications {
         } catch (JSONException ignored) {
             return;
         }
-        preferences(context).edit().putString(key(owner), output.toString()).apply();
+        SharedPreferences.Editor editor = preferences(context).edit().putString(key(owner), output.toString());
+        if (deleted != null) editor.putString("deleted:" + key(owner), new JSONArray(deleted).toString());
+        editor.apply();
     }
 
     private static SharedPreferences preferences(Context context) {
