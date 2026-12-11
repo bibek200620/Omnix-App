@@ -15,6 +15,12 @@
 
 Omnix gives engineering teams one workspace for technical documents, discussions, decisions, and tasks. Search your team's sources, ask questions about them, and open the evidence behind an answer. On Android and iOS, switch to **Omux** to work with terminal sessions running on your Mac.
 
+## Try Omnix
+
+1. **Choose how to start.** Open the [web workspace](https://www.omni-x.co.in/) in your browser, or check [GitHub Releases](https://github.com/bibek200620/Omnix-App/releases) for an Apple silicon macOS DMG or an Android ARM64 debug APK. For Windows, iOS, other architectures, or development builds, follow the [build guide](docs/build.md). See [Download](#download) for platform requirements and checksum information.
+2. **Sign in and select a workspace.** You need an Omnix account and access to a workspace. If you are trying the app with a team, ask a workspace administrator for access before starting.
+3. **Try one task.** Choose a workspace containing a sample runbook or another non-sensitive source. Ask a question about that source in chat, then open a linked source from the answer and compare it with the original. If you cannot find a workspace or a source, check with the workspace administrator before continuing.
+
 ## Screenshots
 
 <p align="center">
