@@ -15,6 +15,10 @@
 
 Omnix gives engineering teams one workspace for technical documents, discussions, decisions, and tasks. Search your team's sources, ask questions about them, and open the evidence behind an answer. On Android and iOS, switch to **Omux** to work with terminal sessions running on your Mac.
 
+## Part of the Omnix ecosystem
+
+Omnix App brings the [hosted Omnix workspace](https://www.omni-x.co.in/) to your devices. On Android and iOS, open Omux mode to connect to [Omux](https://github.com/bibek200620/omux) on your Mac. From a paired terminal, you can start [Omnix CLI](https://github.com/bibek200620/Omnix-CLI) when it’s installed on the Mac. [Explore the Omnix ecosystem](https://www.omni-x.co.in/ecosystem).
+
 ## Screenshots
 
 <p align="center">
