@@ -105,10 +105,6 @@ fn open_and_wait(challenge: &str, actions: &Receiver<BrowserAction>) -> Outcome 
 }
 
 fn open_browser(url: &str) -> bool {
-    #[cfg(target_os = "macos")]
-    if open::with(url, "Google Chrome").is_ok() {
-        return true;
-    }
     open::that(url).is_ok()
 }
 

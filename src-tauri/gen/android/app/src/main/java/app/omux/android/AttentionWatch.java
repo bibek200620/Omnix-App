@@ -87,7 +87,7 @@ public final class AttentionWatch extends Service {
                 .setSmallIcon(android.R.drawable.stat_notify_sync)
                 .setContentTitle("Watching your Mac")
                 .setContentText("Omnix will alert you when a terminal needs attention.")
-                .setContentIntent(open(next, null))
+                .setContentIntent(open(next, null, false))
                 .setVisibility(Notification.VISIBILITY_PRIVATE).setOngoing(true)
                 .addAction(new Notification.Action.Builder(null, "Stop watching", stop).build()).build());
         running = next;
@@ -135,26 +135,29 @@ public final class AttentionWatch extends Service {
         if (running != target || requested != target) return;
         NotificationManager manager = getSystemService(NotificationManager.class);
         Set<String> current = new HashSet<>();
-        var events = new java.util.ArrayList<TerminalNotifications.Event>();
+        String owner = target.account().isEmpty() ? target.device() : target.account();
         for (TerminalClient.Terminal terminal : sessions) {
             TerminalNotifications.Event event = TerminalNotifications.fromTerminal(target.device(), terminal);
             if (event == null) continue;
-            events.add(event);
+            TerminalNotifications.remember(this, owner, List.of(event));
             String token = event.id();
             current.add(token);
             if (!seen.add(token)) continue;
             unread.add(token);
-            manager.notify(token, WATCH_NOTIFICATION, new Notification.Builder(this, ALERT_CHANNEL)
+            Notification.Builder notification = new Notification.Builder(this, ALERT_CHANNEL)
                     .setSmallIcon(android.R.drawable.stat_notify_more)
                     .setContentTitle(event.title())
                     .setContentText(event.detail())
                     .setStyle(new Notification.BigTextStyle().bigText(event.detail()))
                     .setVisibility(Notification.VISIBILITY_PRIVATE)
                     .setAutoCancel(true)
-                    .setContentIntent(open(target, terminal)).build());
+                    .setContentIntent(open(target, terminal, false));
+            if ("blocked".equals(terminal.activity())) {
+                notification.addAction(new Notification.Action.Builder(null, "Reply", open(target, terminal, true)).build());
+            }
+            notification.addAction(TerminalNotificationActions.markRead(this, owner, token));
+            TerminalNotifications.postIfUnread(this, owner, token, WATCH_NOTIFICATION, notification.build());
         }
-        String owner = target.account().isEmpty() ? target.device() : target.account();
-        TerminalNotifications.remember(this, owner, events);
         unread.removeIf(token -> {
             if (current.contains(token)) return false;
             manager.cancel(token, WATCH_NOTIFICATION);
@@ -163,12 +166,12 @@ public final class AttentionWatch extends Service {
         seen.retainAll(current);
     }
 
-    private PendingIntent open(Target target, TerminalClient.Terminal terminal) {
+    private PendingIntent open(Target target, TerminalClient.Terminal terminal, boolean reply) {
         Intent intent = new Intent(this, ControlActivity.class).setAction(OPEN_EVENT)
                 .setData(android.net.Uri.parse("omnix-control://watch/" + target.id() + "/" +
-                        (terminal == null ? "inbox" : terminal.attentionId())))
+                        (terminal == null ? "inbox" : terminal.attentionId()) + (reply ? "/reply" : "")))
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                .putExtra(WATCH_ID, target.id());
+                .putExtra(WATCH_ID, target.id()).putExtra(TerminalNotificationActions.REPLY, reply);
         if (terminal != null) intent.putExtra(TERMINAL_ID, terminal.id()).putExtra(ATTENTION_ID, terminal.attentionId());
         return PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }

@@ -76,5 +76,6 @@
         </service>
         <service android:name="app.omux.android.AttentionWatch" android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <receiver android:name="app.omux.android.TerminalNotificationActions" android:exported="false" />
     </application>
 </manifest>

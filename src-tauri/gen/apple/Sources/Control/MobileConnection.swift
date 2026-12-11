@@ -3,6 +3,27 @@ import Observation
 import OmuxSessions
 import Security
 
+struct MobileTerminalNotification: Codable, Identifiable {
+    let id: UUID
+    let terminal: UUID
+    let title: String
+    let activity: String
+    let action: String?
+    let date: Date
+    var read = false
+
+    var detail: String {
+        switch (activity, action) {
+        case ("blocked", "permission"): "Codex is waiting for permission."
+        case ("blocked", "question"): "Codex is waiting for your answer."
+        case ("blocked", "auth"): "Codex needs you to sign in on your Mac."
+        case ("blocked", _): "The terminal is waiting for input."
+        case ("done", _): "The task finished."
+        default: "The task reported an error."
+        }
+    }
+}
+
 @MainActor @Observable
 final class MobileConnection {
     enum State {
@@ -20,6 +41,7 @@ final class MobileConnection {
     private(set) var connectionError: String?
     private(set) var inputError: String?
     private(set) var remembersMac: Bool
+    private(set) var notifications: [MobileTerminalNotification] = []
 
     @ObservationIgnored private let client = RemoteTerminalClient()
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
@@ -28,19 +50,29 @@ final class MobileConnection {
     @ObservationIgnored private var inputRequest: UUID?
     @ObservationIgnored private var deviceID: String?
     @ObservationIgnored private var drafts: [DraftKey: String] = [:]
+    @ObservationIgnored private var notificationKey: String?
+    @ObservationIgnored private var deletedNotifications: [UUID] = []
+    private let notificationAccount: UUID?
+
+    private struct NotificationHistory: Codable {
+        let events: [MobileTerminalNotification]
+        let deleted: [UUID]
+    }
 
     private struct DraftKey: Hashable {
         let device: String
         let session: UUID
     }
 
-    init() {
+    init(notificationAccount: UUID?) {
+        self.notificationAccount = notificationAccount
         let saved = PairingKeychain.load()
         pairingLink = saved ?? ""
         remembersMac = saved != nil
         client.onDisconnect = { [weak self] error in
             if self?.state == .connected { self?.reset(error: error.localizedDescription) }
         }
+        loadNotifications(for: saved.flatMap { try? SessionPairing(link: $0) }?.pairingFingerprint)
     }
 
     func connect() {
@@ -63,6 +95,7 @@ final class MobileConnection {
                 self?.isViewOnly = client.isViewOnly
                 guard let self, generation == attempt, !Task.isCancelled else { return }
                 deviceID = credential.pairingFingerprint
+                loadNotifications(for: deviceID)
                 pairingLink = credential.link
                 if PairingKeychain.save(credential.link) { remembersMac = true }
                 while !Task.isCancelled, generation == attempt {
@@ -97,6 +130,7 @@ final class MobileConnection {
         guard state == .disconnected else { return }
         if PairingKeychain.remove() {
             drafts.removeAll()
+            loadNotifications(for: nil)
             pairingLink = ""
             remembersMac = false
             connectionError = nil
@@ -159,10 +193,81 @@ final class MobileConnection {
         }
     }
 
+    func upload(_ file: URL, named name: String, to id: UUID, folder: String,
+                conflict: RemoteTerminalClient.UploadConflict, progress: @escaping (Int) -> Void) async throws -> String? {
+        guard state == .connected, !sending, !client.isViewOnly, selected == id,
+              terminals.contains(where: { $0.id == id && $0.isRunning && $0.supportsWorkspaceUploads == true }) else {
+            throw RemoteSessionError.rejected("Open a writable terminal on the connected Mac to upload files.")
+        }
+        let attempt = generation
+        sending = true
+        defer { if generation == attempt { sending = false } }
+        return try await client.upload(file, named: name, to: id, folder: folder, conflict: conflict) { bytes in
+            if self.generation == attempt { progress(bytes) }
+        }
+    }
+
+    func markNotificationRead(_ id: UUID) {
+        guard let index = notifications.firstIndex(where: { $0.id == id }), !notifications[index].read else { return }
+        notifications[index].read = true
+        saveNotifications()
+    }
+
+    func deleteNotifications(_ id: UUID? = nil) {
+        deletedNotifications += notifications.filter { id == nil || $0.id == id }.map(\.id)
+        deletedNotifications = Array(deletedNotifications.suffix(500))
+        notifications.removeAll { id == nil || $0.id == id }
+        saveNotifications()
+    }
+
+    func currentPermission(for event: MobileTerminalNotification) -> CommandPermissionReview? {
+        terminals.first { $0.id == event.terminal && $0.attentionID == event.id && $0.canApproveCodexPermission == true }?
+            .commandPermissionReview
+    }
+
+    func decidePermission(for event: MobileTerminalNotification, review: CommandPermissionReview, approve: Bool) async throws {
+        guard !sending, !isViewOnly, currentPermission(for: event) == review else {
+            throw RemoteSessionError.rejected("This permission request changed or needs to be reviewed on your Mac.")
+        }
+        let attempt = generation
+        sending = true
+        defer { if generation == attempt { sending = false } }
+        try await client.decideCommandPermission(to: event.terminal, attention: event.id, review: review, approve: approve)
+    }
+
+    private func loadNotifications(for device: String?) {
+        notificationKey = device.map { "omux.notifications.\(notificationAccount?.uuidString ?? "paired").\($0)" }
+        let history = notificationKey.flatMap { UserDefaults.standard.data(forKey: $0) }
+            .flatMap { try? JSONDecoder().decode(NotificationHistory.self, from: $0) }
+        notifications = history?.events ?? []
+        deletedNotifications = history?.deleted ?? []
+    }
+
+    private func saveNotifications() {
+        guard let notificationKey,
+              let data = try? JSONEncoder().encode(NotificationHistory(events: notifications, deleted: deletedNotifications)) else { return }
+        UserDefaults.standard.set(data, forKey: notificationKey)
+    }
+
+    private func captureNotifications(_ sessions: [TerminalSessionInfo]) {
+        var seen = Set(notifications.map(\.id) + deletedNotifications)
+        let additions = sessions.compactMap { terminal -> MobileTerminalNotification? in
+            guard terminal.isRunning, let id = terminal.attentionID, let activity = terminal.activity,
+                  ["blocked", "done", "error"].contains(activity), seen.insert(id).inserted else { return nil }
+            return MobileTerminalNotification(id: id, terminal: terminal.id, title: terminal.title,
+                                              activity: activity, action: terminal.codexAction, date: .now)
+        }
+        if !additions.isEmpty {
+            notifications = Array((additions + notifications).prefix(100))
+            saveNotifications()
+        }
+    }
+
     private func refresh(on attempt: UUID) async throws {
         let sessions = try await client.sessions()
         guard generation == attempt else { return }
         terminals = sessions
+        captureNotifications(sessions)
         state = .connected
         guard let id = selected, let terminal = sessions.first(where: { $0.id == id }) else {
             screen = nil

@@ -1,7 +1,11 @@
 import OmuxSessions
 import SwiftUI
 #if os(iOS)
+import CoreTransferable
+import PhotosUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
+import UniformTypeIdentifiers
 #endif
 
 private typealias ViewState<Value> = SwiftUI.State<Value>
@@ -22,11 +26,12 @@ struct ControlView: View {
     }
 
     private static var terminalToResume: ResumeTerminal?
-    @ViewState private var connection = MobileConnection()
+    @ViewState private var connection: MobileConnection
     @ViewState private var account: PhoneAccount
     @ViewState private var showInbox: Bool
     @ViewState private var reconnectTo: ResumeTerminal?
     @ViewState private var restoredTerminal: UUID?
+    @ViewState private var showsNotifications = false
     @Environment(\.scenePhase) private var scenePhase
 
     private let workspaceUser: UUID?
@@ -35,6 +40,7 @@ struct ControlView: View {
     init(identity: WorkspaceIdentity?, showInbox: Bool,
          refreshIdentity: @escaping @MainActor () async -> WorkspaceIdentity?, close: @escaping () -> Void) {
         _account = ViewState(initialValue: PhoneAccount(workspaceIdentity: identity, refreshIdentity: refreshIdentity))
+        _connection = ViewState(initialValue: MobileConnection(notificationAccount: identity?.userID))
         _showInbox = ViewState(initialValue: showInbox)
         workspaceUser = identity?.userID
         if !showInbox {
@@ -48,20 +54,37 @@ struct ControlView: View {
 
     var body: some View {
         NavigationStack {
-            if connection.state == .connected {
-                TerminalList(connection: connection, account: account, showInbox: $showInbox,
-                             close: close, switchFromTerminal: switchFromTerminal)
-                    .navigationDestination(item: $restoredTerminal) { id in
-                        TerminalDetail(connection: connection, terminalID: id, title: "Terminal") {
-                            switchFromTerminal(id)
+            Group {
+                if connection.state == .connected {
+                    TerminalList(connection: connection, account: account, showInbox: $showInbox,
+                                 close: close, switchFromTerminal: switchFromTerminal)
+                        .navigationDestination(item: $restoredTerminal) { id in
+                            TerminalDetail(connection: connection, terminalID: id, title: "Terminal") {
+                                switchFromTerminal(id)
+                            }
                         }
+                } else {
+                    DevicesView(connection: connection, account: account, close: close)
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        showsNotifications = true
+                    } label: {
+                        Label("Omux notifications", systemImage: connection.notifications.contains { !$0.read } ? "bell.badge" : "bell")
                     }
-            } else {
-                DevicesView(connection: connection, account: account, close: close)
+                }
             }
         }
         .id(connection.state == .connected)
         .tint(controlAccent)
+        .sheet(isPresented: $showsNotifications) {
+            MobileNotificationsView(connection: connection) { terminal in
+                showsNotifications = false
+                restoredTerminal = terminal
+            }
+        }
         .onChange(of: connection.state) { _, state in
             if state == .disconnected {
                 restoredTerminal = nil
@@ -103,6 +126,108 @@ struct ControlView: View {
             Self.terminalToResume = ResumeTerminal(account: workspaceUser, device: device, id: id)
         }
         close()
+    }
+}
+
+private struct MobileNotificationsView: View {
+    private struct Request {
+        let event: MobileTerminalNotification
+        let review: CommandPermissionReview
+    }
+
+    let connection: MobileConnection
+    let openTerminal: (UUID) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @ViewState private var clearsHistory = false
+    @ViewState private var request: Request?
+    @ViewState private var showsRequest = false
+    @ViewState private var notice: String?
+    @ViewState private var showsNotice = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(connection.notifications) { event in
+                    Button {
+                        connection.markNotificationRead(event.id)
+                        open(event)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Label(event.title.isEmpty ? "Mac terminal" : event.title,
+                                  systemImage: event.read ? "bell" : "bell.badge")
+                                .font(.headline)
+                            Text(event.detail)
+                            Text(event.date, style: .relative)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .swipeActions {
+                        Button("Delete", role: .destructive) { connection.deleteNotifications(event.id) }
+                        if !event.read { Button("Mark as read") { connection.markNotificationRead(event.id) } }
+                    }
+                }
+            }
+            .overlay {
+                if connection.notifications.isEmpty {
+                    ContentUnavailableView("No Omux Notifications", systemImage: "bell")
+                }
+            }
+            .navigationTitle("Notifications")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Clear all") { clearsHistory = true }.disabled(connection.notifications.isEmpty)
+                }
+            }
+            .confirmationDialog("Clear all Omux notifications?", isPresented: $clearsHistory, titleVisibility: .visible) {
+                Button("Clear all", role: .destructive) { connection.deleteNotifications() }
+            }
+            .alert("Codex permission request", isPresented: $showsRequest, presenting: request) { request in
+                Button("Allow") { decide(request, approve: true) }
+                Button("Disallow", role: .destructive) { decide(request, approve: false) }
+                Button("Cancel", role: .cancel) {}
+            } message: { request in
+                Text(request.review.summary)
+            }
+            .alert("Omux notification", isPresented: $showsNotice) {
+                Button("Done", role: .cancel) {}
+            } message: {
+                Text(notice ?? "")
+            }
+        }
+    }
+
+    private func open(_ event: MobileTerminalNotification) {
+        if event.action == "permission" {
+            guard let review = connection.currentPermission(for: event) else {
+                display("Review this permission request in Omux on your Mac.")
+                return
+            }
+            request = Request(event: event, review: review)
+            showsRequest = true
+        } else if connection.terminals.contains(where: { $0.id == event.terminal }) {
+            openTerminal(event.terminal)
+        } else {
+            display(event.detail)
+        }
+    }
+
+    private func decide(_ request: Request, approve: Bool) {
+        Task {
+            do {
+                try await connection.decidePermission(for: request.event, review: request.review, approve: approve)
+                display(approve ? "Permission allowed." : "Permission disallowed.")
+            } catch {
+                display(error.localizedDescription)
+            }
+        }
+    }
+
+    private func display(_ message: String) {
+        notice = message
+        showsNotice = true
     }
 }
 
@@ -501,7 +626,9 @@ private struct TerminalDetail: View {
     let title: String
     let switchMode: () -> Void
     @ViewState private var input = ""
+    @ViewState private var inputExpanded = false
     @ViewState private var confirmsOmnixCli = false
+    @ViewState private var showsWorkspaceUpload = false
     @AppStorage("terminalTextSize") private var textSize = 14
     @ScaledMetric(relativeTo: .body) private var fontScale = 1.0
     @AppStorage("followTerminalOutput") private var followOutput = true
@@ -526,7 +653,7 @@ private struct TerminalDetail: View {
                 let output = ((screen.scrollback ?? []) + visibleLines).joined(separator: "\n")
                 GeometryReader { viewport in
                     ScrollViewReader { proxy in
-                        ScrollView([.vertical, .horizontal]) {
+                        TerminalOutputScrollView(width: viewport.size.width) {
                             VStack(alignment: .leading, spacing: 0) {
                                 Text(verbatim: output)
                                     .font(.system(size: Double(textSize) * fontScale, design: .monospaced))
@@ -558,6 +685,10 @@ private struct TerminalDetail: View {
                                 Button("Start Omnix CLI", systemImage: "terminal") { confirmsOmnixCli = true }
                                     .disabled(!canStartOmnixCli)
                                 #if os(iOS)
+                                if screen.session.supportsWorkspaceUploads == true {
+                                    Button("Upload to Mac", systemImage: "square.and.arrow.up") { showsWorkspaceUpload = true }
+                                        .disabled(!canSend)
+                                }
                                 Button("Copy Output") { UIPasteboard.general.string = output }
                                 #endif
                                 Button("Jump to Latest") { proxy.scrollTo("latest", anchor: .bottomLeading) }
@@ -603,6 +734,11 @@ private struct TerminalDetail: View {
         .navigationTitle(terminal?.title ?? title)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showsWorkspaceUpload) {
+            if let terminal {
+                PhoneWorkspaceUpload(connection: connection, terminal: terminal)
+            }
+        }
         #endif
         .toolbar {
             ToolbarItem(placement: .primaryAction) { OmuxModeMenu(close: switchMode) }
@@ -676,15 +812,27 @@ private struct TerminalDetail: View {
             .buttonStyle(.bordered)
             .disabled(!canSend)
 
-            HStack {
-                TextField("Command or reply", text: $input)
+            HStack(alignment: inputExpanded ? .top : .center) {
+                TextField("Command or reply", text: $input, axis: inputExpanded ? .vertical : .horizontal)
                     #if os(iOS)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled(true)
                     .submitLabel(.send)
                     #endif
                     .textFieldStyle(.roundedBorder)
+                    .lineLimit(inputExpanded ? 4...8 : 1...1)
                     .onSubmit(sendInput)
+                Button {
+                    inputExpanded.toggle()
+                } label: {
+                    Label(inputExpanded ? "Collapse command editor" : "Expand command editor",
+                          systemImage: inputExpanded
+                          ? "arrow.down.right.and.arrow.up.left"
+                          : "arrow.up.left.and.arrow.down.right")
+                        .labelStyle(.iconOnly)
+                        .frame(minWidth: 28, minHeight: 32)
+                }
+                .buttonStyle(.bordered)
                 Button(action: sendInput) {
                     Label("Send", systemImage: "arrow.up")
                         .labelStyle(.iconOnly)
@@ -713,3 +861,286 @@ private struct TerminalDetail: View {
         }
     }
 }
+
+private struct TerminalOutputScrollView<Content: View>: View {
+    let width: CGFloat
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        #if os(iOS)
+        ScrollView(.horizontal) {
+            ScrollView(.vertical) {
+                content().background(TerminalScrollGesture())
+            }
+            .frame(minWidth: width)
+        }
+        #else
+        ScrollView([.vertical, .horizontal], content: content)
+        #endif
+    }
+}
+
+#if os(iOS)
+private struct PhoneWorkspaceUpload: View {
+    private enum Source {
+        case document(URL)
+        case photo(PhotosPickerItem, Int)
+
+        var label: String {
+            switch self {
+            case .document(let url): url.lastPathComponent
+            case .photo(_, let index): "Photo \(index)"
+            }
+        }
+
+        func open() async throws -> (url: URL, name: String, cleanup: URL?) {
+            switch self {
+            case .document(let url):
+                return (url, url.lastPathComponent, nil)
+            case .photo(let item, _):
+                guard let photo = try await item.loadTransferable(type: UploadPhoto.self) else {
+                    throw RemoteSessionError.rejected("Your phone couldn’t open this photo.")
+                }
+                return (photo.url, photo.url.lastPathComponent, photo.url.deletingLastPathComponent())
+            }
+        }
+    }
+
+    private struct UploadPhoto: Transferable {
+        let url: URL
+
+        static var transferRepresentation: some TransferRepresentation {
+            FileRepresentation(importedContentType: .image) { received in
+                if let size = try received.file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                   size > 16 * 1024 * 1024 {
+                    throw RemoteSessionError.rejected("Choose a photo up to 16 MB.")
+                }
+                let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+                let destination = directory.appending(component: received.file.lastPathComponent)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+                do {
+                    try FileManager.default.copyItem(at: received.file, to: destination)
+                } catch {
+                    try? FileManager.default.removeItem(at: directory)
+                    throw error
+                }
+                return Self(url: destination)
+            }
+        }
+    }
+
+    let connection: MobileConnection
+    let terminal: TerminalSessionInfo
+    @Environment(\.dismiss) private var dismiss
+    @ViewState private var photos: [PhotosPickerItem] = []
+    @ViewState private var documents = false
+    @ViewState private var sources: [Source] = []
+    @ViewState private var index = 0
+    @ViewState private var folder = ""
+    @ViewState private var working = false
+    @ViewState private var bytes = 0
+    @ViewState private var conflictName: String?
+    @ViewState private var revealsConflict = false
+    @ViewState private var error: String?
+    @ViewState private var message: String?
+    @ViewState private var retryConflict: RemoteTerminalClient.UploadConflict = .ask
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Destination on Mac") {
+                    Text(terminal.directory).font(.footnote.monospaced())
+                    TextField("Subfolder (optional)", text: $folder)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .disabled(working || index > 0)
+                }
+                Section {
+                    PhotosPicker(selection: $photos, matching: .images) {
+                        Label("Choose Photos", systemImage: "photo")
+                    }
+                    Button("Choose Files", systemImage: "folder") { documents = true }
+                }
+                .disabled(working)
+                if sources.indices.contains(index) {
+                    Section("\(index + 1) of \(sources.count)") {
+                        Text(sources[index].label)
+                        if working {
+                            ProgressView(bytes == 0 ? "Preparing…" : "\((bytes + 1023) / 1024) KB sent")
+                        } else if let error {
+                            Text(error).foregroundStyle(.secondary)
+                            Button("Retry") { send(retryConflict) }
+                            Button("Skip") { advance() }
+                        } else {
+                            Button("Upload") { send(.ask) }
+                        }
+                    }
+                }
+                if let message { Text(message) }
+            }
+            .navigationTitle("Upload to Mac")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }.disabled(working)
+                }
+            }
+            .interactiveDismissDisabled(working)
+            .onChange(of: photos) { _, items in
+                guard !items.isEmpty else { return }
+                select(items.enumerated().map { .photo($0.element, $0.offset + 1) })
+                photos = []
+            }
+            .fileImporter(isPresented: $documents, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+                do { select(try result.get().map(Source.document)) }
+                catch { message = error.localizedDescription }
+            }
+            .confirmationDialog("A file named \(conflictName ?? "") already exists",
+                                isPresented: $revealsConflict, titleVisibility: .visible) {
+                Button("Keep both") { send(.keepBoth) }
+                Button("Replace", role: .destructive) { send(.replace) }
+                Button("Skip", role: .cancel) { advance() }
+            }
+        }
+    }
+
+    private func select(_ items: [Source]) {
+        sources = items
+        index = 0
+        error = nil
+        message = nil
+    }
+
+    private func advance() {
+        index += 1
+        error = nil
+        if sources.indices.contains(index) { send(.ask) }
+    }
+
+    private func send(_ policy: RemoteTerminalClient.UploadConflict) {
+        guard !working, sources.indices.contains(index) else { return }
+        let source = sources[index]
+        let subfolder = folder
+        working = true
+        bytes = 0
+        error = nil
+        retryConflict = policy
+        Task {
+            do {
+                let file = try await source.open()
+                defer { if let cleanup = file.cleanup { try? FileManager.default.removeItem(at: cleanup) } }
+                let uploaded = try await connection.upload(file.url, named: file.name, to: terminal.id,
+                                                           folder: subfolder, conflict: policy) { bytes = $0 }
+                working = false
+                if let uploaded {
+                    message = "Uploaded \(uploaded)"
+                    advance()
+                } else {
+                    conflictName = file.name
+                    revealsConflict = true
+                }
+            } catch {
+                working = false
+                if case RemoteSessionError.rejected(let reason) = error {
+                    self.error = reason
+                } else {
+                    retryConflict = .ask
+                    self.error = "Delivery couldn’t be confirmed. Check the folder on your Mac before retrying."
+                }
+            }
+        }
+    }
+}
+
+private struct TerminalScrollGesture: UIViewRepresentable {
+    func makeUIView(context: Context) -> ScrollContent {
+        let content = ScrollContent()
+        content.isUserInteractionEnabled = false
+        return content
+    }
+
+    func updateUIView(_ content: ScrollContent, context: Context) {
+        content.configureScrollView()
+    }
+
+    static func dismantleUIView(_ content: ScrollContent, coordinator: ()) {
+        content.restoreScrollView()
+    }
+
+    final class ScrollContent: UIView {
+        private weak var scrollView: UIScrollView?
+        private weak var horizontalPan: UIPanGestureRecognizer?
+        private var previousHorizontalLimit = Int.max
+        private var previousTouchTypes: [NSNumber] = []
+        private lazy var fingerPan: UIPanGestureRecognizer = {
+            let pan = TwoFingerPan(target: self, action: #selector(scrollOutput))
+            pan.minimumNumberOfTouches = 2
+            pan.maximumNumberOfTouches = 2
+            pan.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+            return pan
+        }()
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            configureScrollView()
+        }
+
+        func configureScrollView() {
+            var parent = superview
+            while let view = parent, !(view is UIScrollView) {
+                parent = view.superview
+            }
+            guard let scroll = parent as? UIScrollView, scrollView !== scroll else { return }
+            restoreScrollView()
+            scrollView = scroll
+            previousTouchTypes = scroll.panGestureRecognizer.allowedTouchTypes
+            // The built-in pan still handles trackpad input and the scroll view remains accessible.
+            scroll.panGestureRecognizer.allowedTouchTypes = previousTouchTypes.filter {
+                $0.intValue != UITouch.TouchType.direct.rawValue
+            }
+            scroll.addGestureRecognizer(fingerPan)
+            parent = scroll.superview
+            while let view = parent, !(view is UIScrollView) {
+                parent = view.superview
+            }
+            if let horizontal = (parent as? UIScrollView)?.panGestureRecognizer {
+                horizontalPan = horizontal
+                previousHorizontalLimit = horizontal.maximumNumberOfTouches
+                horizontal.maximumNumberOfTouches = 1
+            }
+        }
+
+        func restoreScrollView() {
+            if let scrollView {
+                scrollView.removeGestureRecognizer(fingerPan)
+                scrollView.panGestureRecognizer.allowedTouchTypes = previousTouchTypes
+            }
+            horizontalPan?.maximumNumberOfTouches = previousHorizontalLimit
+            scrollView = nil
+            horizontalPan = nil
+        }
+
+        @objc private func scrollOutput(_ pan: UIPanGestureRecognizer) {
+            guard let scroll = scrollView, pan.numberOfTouches == 2,
+                  pan.state == .began || pan.state == .changed else { return }
+            let delta = pan.translation(in: scroll.superview).y
+            pan.setTranslation(.zero, in: scroll.superview)
+            let top = -scroll.adjustedContentInset.top
+            let bottom = max(top, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
+            var offset = scroll.contentOffset
+            offset.y = min(bottom, max(top, offset.y - delta))
+            scroll.setContentOffset(offset, animated: false)
+        }
+    }
+
+    private final class TwoFingerPan: UIPanGestureRecognizer {
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+            if state == .began || state == .changed {
+                state = .cancelled
+            } else {
+                super.touchesEnded(touches, with: event)
+            }
+        }
+    }
+}
+#endif
