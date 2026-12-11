@@ -97,3 +97,24 @@ jobs:
         run: |
           find src-tauri/gen/apple/Sources -name '*.swift' -print0 |
             xargs -0 swiftc -frontend -parse
+
+  pairing-compatibility:
+    name: Omux and Omnix App pairing
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: Omnix-App
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: bibek200620/omux
+          ref: main
+          path: omux
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916586c4678c61a1 # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: bash omux/scripts/check-pairing-compatibility.sh Omnix-App
