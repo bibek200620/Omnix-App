@@ -4,7 +4,7 @@ Help is welcome with documentation, accessibility, testing on different devices,
 
 ## Find work or report a problem
 
-- Browse [open issues](https://github.com/bibek200620/Omnix-App/issues). If an issue is already open, add any missing device details or reproduction steps there.
+- Browse [open issues](https://github.com/Omnix-hq/Omnix-App/issues). If an issue is already open, add any missing device details or reproduction steps there.
 - For a new bug, include your app version or commit, OS and device, the affected screen or workflow, steps to reproduce, and the expected and actual behavior. For an Omux connection issue, also include the Mac host version and whether you used a local network or Tailscale.
 - For a feature request, describe the task you're trying to accomplish and where the current workflow falls short. An issue is a good place to discuss substantial UI, API, or cross-platform changes before starting them.
 
