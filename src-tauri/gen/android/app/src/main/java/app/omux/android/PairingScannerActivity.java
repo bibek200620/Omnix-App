@@ -277,7 +277,7 @@ public final class PairingScannerActivity extends ComponentActivity {
                 .setView(form)
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Continue to GitHub", (popup, which) -> {
-                    Uri draft = Uri.parse("https://github.com/bibek200620/omux/issues/new").buildUpon()
+                    Uri draft = Uri.parse("https://github.com/Omnix-hq/omux/issues/new").buildUpon()
                             .appendQueryParameter("title", "Android pairing scanner feedback")
                             .appendQueryParameter("body", details.getText().toString().trim())
                             .build();

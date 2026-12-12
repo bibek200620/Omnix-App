@@ -4,7 +4,7 @@
 
 Please report suspected vulnerabilities affecting the latest published build or the current `main` branch. If you found the issue on an older build, include that version and whether you could reproduce it on a current build. The latest downloads are listed on [GitHub Releases](https://github.com/bibek200620/Omnix-App/releases/latest).
 
-Examples include sign-in or session handling flaws, unintended access to workspace data, and problems with Omux pairing, terminal permissions, or app updates. Include whether the issue appears in the Omnix client, the hosted workspace, or the Omux Mac host. For a host-only issue, see the [Omux security policy](https://github.com/bibek200620/omux/blob/main/SECURITY.md).
+Examples include sign-in or session handling flaws, unintended access to workspace data, and problems with Omux pairing, terminal permissions, or app updates. Include whether the issue appears in the Omnix client, the hosted workspace, or the Omux Mac host. For a host-only issue, see the [Omux security policy](https://github.com/Omnix-hq/omux/blob/main/SECURITY.md).
 
 ## Report privately
 

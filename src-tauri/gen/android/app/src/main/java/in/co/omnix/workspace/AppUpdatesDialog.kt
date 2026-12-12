@@ -128,7 +128,7 @@ internal class AppUpdatesDialog(private val activity: MainActivity) {
                 }.onFailure { AndroidAppUpdates.discard(activity, update) }
             }
             verifying = false
-            if (!dialog.isShowing || AndroidAppUpdates.release(activity)?.digest != update.digest) return@launch
+            if (!dialog.isShowing || !update.sameAsset(AndroidAppUpdates.release(activity))) return@launch
             verified.onSuccess { file ->
                 runCatching {
                     val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", file)
