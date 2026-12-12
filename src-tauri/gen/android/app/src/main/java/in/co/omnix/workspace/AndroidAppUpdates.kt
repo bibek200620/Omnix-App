@@ -1,11 +1,16 @@
 package `in`.co.omnix.workspace
 
+import android.Manifest
 import android.app.DownloadManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
 import android.content.SharedPreferences
-import android.net.Uri
-import android.os.Environment
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.SystemClock
 import androidx.annotation.Keep
+import androidx.core.app.NotificationCompat
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
@@ -18,12 +23,18 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import java.io.File
 import java.io.IOException
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 internal object AndroidAppUpdates {
     const val RELEASE = "release"
     private const val AUTOMATIC = "automatic"
-    private const val DOWNLOAD_ID = "downloadId"
+    private const val LEGACY_DOWNLOAD_ID = "downloadId"
+    private const val DOWNLOAD_ID = "downloadWork"
+    private const val DOWNLOAD_STATUS = "downloadStatus"
+    private const val DOWNLOAD_PROGRESS = "downloadProgress"
+    private const val DOWNLOAD_CHANNEL = "omnix-app-updates"
+    private const val DOWNLOAD_RETRY_AT = "downloadRetryAt"
     private const val AUTOMATIC_DOWNLOAD = "automaticDownload"
     private const val LAST_CHECK = "lastCheck"
     private const val RETRY_AT = "retryAt"
@@ -96,73 +107,157 @@ internal object AndroidAppUpdates {
     private fun storeRelease(context: Context, update: AppUpdateRelease?) {
         val prefs = preferences(context)
         val previous = release(context)
-        if (update == null || previous?.digest != update.digest || previous?.version != update.version) discard(context)
+        if (update == null || !update.sameAsset(previous)) discard(context)
         prefs.edit().putString(RELEASE, update?.encode()).apply()
     }
 
-    private fun manager(context: Context) = requireNotNull(context.getSystemService(DownloadManager::class.java))
-
-    private fun downloadId(context: Context) = preferences(context).getLong(DOWNLOAD_ID, -1)
-
     @Synchronized
     fun download(context: Context): Download {
-        val id = downloadId(context)
-        if (id < 0) return Download(Status.AVAILABLE)
-        manager(context).query(DownloadManager.Query().setFilterById(id))?.use { cursor ->
-            if (!cursor.moveToFirst()) return Download(Status.FAILED)
-            return when (cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))) {
-                DownloadManager.STATUS_SUCCESSFUL -> Download(Status.DOWNLOADED)
-                DownloadManager.STATUS_FAILED -> Download(Status.FAILED)
-                else -> {
-                    val total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
-                    val received = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
-                    Download(Status.DOWNLOADING, if (total > 0) (received * 100 / total).toInt().coerceIn(0, 100) else null)
-                }
+        val prefs = preferences(context)
+        val update = release(context) ?: return Download(Status.AVAILABLE)
+        return when (prefs.getString(DOWNLOAD_STATUS, null)) {
+            Status.DOWNLOADED.name -> Download(if (apkFile(context, update).isFile) Status.DOWNLOADED else Status.FAILED)
+            Status.DOWNLOADING.name -> {
+                val percent = prefs.getInt(DOWNLOAD_PROGRESS, -1)
+                Download(Status.DOWNLOADING, percent.takeIf { it >= 0 })
             }
+            Status.FAILED.name -> Download(Status.FAILED)
+            else -> Download(Status.AVAILABLE)
         }
-        return Download(Status.FAILED)
     }
 
     @Synchronized
     fun startDownload(context: Context, automatic: Boolean = false) {
         if (automatic && !automatic(context)) return
         val update = release(context) ?: return
+        val prefs = preferences(context)
+        if (System.currentTimeMillis() < prefs.getLong(DOWNLOAD_RETRY_AT, 0)) {
+            throw IOException("GitHub has limited update downloads. Try again later.")
+        }
         when (download(context).status) {
             Status.DOWNLOADING, Status.DOWNLOADED -> return
             Status.FAILED -> discard(context)
             Status.AVAILABLE -> Unit
         }
-        val file = apkFile(context, update)
-        if (file.parentFile?.let { it.isDirectory || it.mkdirs() } != true) {
-            throw IOException("Couldn’t prepare the download folder.")
-        }
-        if (file.exists() && !file.delete()) throw IOException("Couldn’t replace the earlier download.")
-        val request = DownloadManager.Request(Uri.parse(update.url))
-            .setTitle("Omnix ${update.version}")
-            .setDescription("App update")
-            .setMimeType("application/vnd.android.package-archive")
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
-            .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, "updates/${update.filename}")
-        val id = manager(context).enqueue(request)
-        if (!preferences(context).edit().putLong(DOWNLOAD_ID, id)
+        val request = OneTimeWorkRequestBuilder<AndroidUpdateDownloadWorker>().setConstraints(online).build()
+        val result = WorkManager.getInstance(context).enqueue(request).result
+        if (!prefs.edit().putString(DOWNLOAD_ID, request.id.toString())
+                .putString(DOWNLOAD_STATUS, Status.DOWNLOADING.name)
                 .putBoolean(AUTOMATIC_DOWNLOAD, automatic).commit()) {
-            manager(context).remove(id)
+            WorkManager.getInstance(context).cancelWorkById(request.id)
             throw IOException("Couldn’t save the download.")
         }
+        result.addListener({
+            if (runCatching { result.get() }.isFailure) failDownload(context, request.id)
+        }, { it.run() })
     }
 
     @Synchronized
     fun discard(context: Context, expected: AppUpdateRelease? = null) {
-        if (expected != null && release(context)?.digest != expected.digest) return
-        val id = downloadId(context)
-        if (id >= 0) manager(context).remove(id)
-        preferences(context).edit().remove(DOWNLOAD_ID).remove(AUTOMATIC_DOWNLOAD).apply()
+        val update = release(context)
+        if (expected != null && !expected.sameAsset(update)) return
+        val prefs = preferences(context)
+        val id = prefs.getString(DOWNLOAD_ID, null)
+        val legacyId = prefs.getLong(LEGACY_DOWNLOAD_ID, -1)
+        prefs.edit().remove(DOWNLOAD_ID).remove(DOWNLOAD_STATUS).remove(DOWNLOAD_PROGRESS)
+            .remove(LEGACY_DOWNLOAD_ID).remove(AUTOMATIC_DOWNLOAD).apply()
+        if (id != null) {
+            WorkManager.getInstance(context).cancelWorkById(UUID.fromString(id))
+            context.getSystemService(NotificationManager::class.java)?.cancel(id, 0)
+        }
+        if (legacyId >= 0) context.getSystemService(DownloadManager::class.java)?.remove(legacyId)
+        // After installing an update its stored release is no longer newer, but its files still need removal.
+        File(context.filesDir, "updates").listFiles()?.forEach { it.delete() }
     }
 
-    fun apkFile(context: Context, update: AppUpdateRelease): File {
-        val directory = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
-            ?: throw IOException("Download storage is unavailable.")
-        return File(directory, "updates/${update.filename}")
+    fun apkFile(context: Context, update: AppUpdateRelease): File =
+        File(context.filesDir, "updates/${update.filename}")
+
+    @Synchronized
+    private fun currentDownload(context: Context, id: UUID): AppUpdateRelease? {
+        val prefs = preferences(context)
+        if (prefs.getString(DOWNLOAD_ID, null) != id.toString() ||
+            prefs.getString(DOWNLOAD_STATUS, null) != Status.DOWNLOADING.name) return null
+        if (prefs.getBoolean(AUTOMATIC_DOWNLOAD, false) && !automatic(context)) return null
+        return release(context)
+    }
+
+    @Synchronized
+    private fun finishDownload(context: Context, id: UUID, update: AppUpdateRelease, partial: File) {
+        if (!update.sameAsset(currentDownload(context, id))) return
+        if (!partial.renameTo(apkFile(context, update))) throw IOException("Couldn’t save the verified update.")
+        preferences(context).edit().putString(DOWNLOAD_STATUS, Status.DOWNLOADED.name).apply()
+    }
+
+    @Synchronized
+    private fun failDownload(context: Context, id: UUID, retryAt: Long = 0) {
+        if (currentDownload(context, id) == null) return
+        preferences(context).edit().putString(DOWNLOAD_STATUS, Status.FAILED.name)
+            .putLong(DOWNLOAD_RETRY_AT, retryAt).apply()
+    }
+
+    private fun notifyProgress(context: Context, id: UUID, version: String, percent: Int) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        runCatching {
+            manager.createNotificationChannel(
+                NotificationChannel(DOWNLOAD_CHANNEL, "App update downloads", NotificationManager.IMPORTANCE_LOW)
+            )
+            manager.notify(id.toString(), 0, NotificationCompat.Builder(context, DOWNLOAD_CHANNEL)
+                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setContentTitle("Downloading Omnix $version")
+                .setProgress(100, percent, percent == 0)
+                .setOnlyAlertOnce(true)
+                .setOngoing(true)
+                .build())
+        }
+    }
+
+    fun transfer(context: Context, worker: Worker): Boolean {
+        val update = currentDownload(context, worker.id) ?: return true
+        val partial = File(context.filesDir, "updates/${worker.id}.part")
+        val started = SystemClock.elapsedRealtime()
+        try {
+            val directory = requireNotNull(partial.parentFile)
+            if (!directory.isDirectory && !directory.mkdirs()) throw IOException("Couldn’t prepare the update folder.")
+            var percent = -1
+            var nextReport = started
+            UpdateGitHub.download(update, partial) { received ->
+                val now = SystemClock.elapsedRealtime()
+                if (worker.isStopped || now - started > 8 * 60_000L) {
+                    throw IOException("The update download was interrupted.")
+                }
+                val next = (received * 100 / update.size).toInt()
+                if (next != percent && (now >= nextReport || next == 100)) {
+                    synchronized(this) {
+                        if (!update.sameAsset(currentDownload(context, worker.id))) throw IOException("Download cancelled.")
+                        preferences(context).edit().putInt(DOWNLOAD_PROGRESS, next).apply()
+                        notifyProgress(context, worker.id, update.version, next)
+                    }
+                    nextReport = now + 1000
+                    percent = next
+                }
+            }
+            try {
+                verifyUpdatePackage(context, update, partial)
+            } catch (_: IOException) {
+                failDownload(context, worker.id)
+                return true
+            }
+            finishDownload(context, worker.id, update, partial)
+            return true
+        } catch (deferred: UpdateCheckDeferred) {
+            failDownload(context, worker.id, deferred.retryAt)
+        } catch (_: IOException) {
+            if (worker.isStopped || (worker.runAttemptCount < 2 &&
+                    currentDownload(context, worker.id) != null)) return false
+            failDownload(context, worker.id)
+        } finally {
+            partial.delete()
+            context.getSystemService(NotificationManager::class.java)?.cancel(worker.id.toString(), 0)
+        }
+        return true
     }
 }
 
@@ -173,4 +268,10 @@ class AndroidUpdateWorker(context: Context, params: WorkerParameters) : Worker(c
             inputData.getBoolean("periodic", false))
         return Result.success()
     }
+}
+
+@Keep
+class AndroidUpdateDownloadWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
+    override fun doWork(): Result =
+        if (AndroidAppUpdates.transfer(applicationContext, this)) Result.success() else Result.retry()
 }

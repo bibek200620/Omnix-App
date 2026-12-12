@@ -233,7 +233,7 @@ pub fn run() {
             let handle = app.handle().clone();
             let update = Arc::new(Mutex::new(None::<app_update::AvailableUpdate>));
             let page_update = update.clone();
-            #[cfg(target_os = "ios")]
+            #[cfg(any(desktop, target_os = "ios"))]
             let action_update = update.clone();
             let builder = WebviewWindowBuilder::from_config(app, &config)?;
             #[cfg(target_os = "macos")]
@@ -264,7 +264,10 @@ pub fn run() {
                     }
                     if url.as_str() == app_update::ACTION_URL {
                         #[cfg(desktop)]
-                        if open::that_detached(app_update::releases_url()).is_err() {
+                        if let Some(destination) = action_update.lock().ok()
+                            .and_then(|value| value.as_ref().map(|update| update.release_url.clone()))
+                            && open::that_detached(destination).is_err()
+                        {
                             eprintln!("Could not open the Omnix release page");
                         }
                         #[cfg(target_os = "android")]
