@@ -94,6 +94,11 @@ final class TerminalNotifications {
         dismiss(context, dismissed);
     }
 
+    static synchronized void clear(Context context, String owner) {
+        if (owner == null || owner.isEmpty()) return;
+        save(context, owner, new LinkedHashMap<>(), new LinkedHashSet<>());
+    }
+
     static synchronized void delete(Context context, String owner, String id) {
         if (owner == null || owner.isEmpty()) return;
         var events = load(context, owner);
