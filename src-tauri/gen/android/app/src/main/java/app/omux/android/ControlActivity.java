@@ -1132,6 +1132,7 @@ public final class ControlActivity extends ComponentActivity {
         OmnixAccount.Session session = accountSession;
         if (session == null || accountConnecting || pushUpdating) return;
         AttentionWatch.stop(this);
+        TerminalNotifications.clear(this, session.userID());
         String pushToken = OmuxPush.disable(this);
         try {
             account.forget();
