@@ -20,13 +20,16 @@ open src-tauri/target/debug/bundle/macos/Omnix.app
 
 ## Windows
 
-Build on Windows with the Microsoft C++ Build Tools and WebView2 installed.
+Build on Windows x64 with the Visual Studio C++ Build Tools, Windows SDK and Microsoft Edge WebView2 Runtime. Select **Desktop development with C++** when installing the build tools. The Rust target is `x86_64-pc-windows-msvc`.
 
 ```powershell
-npm run tauri -- build --bundles nsis -- --locked
+rustup target add x86_64-pc-windows-msvc
+npm run tauri -- build --target x86_64-pc-windows-msvc --bundles nsis -- --locked
 ```
 
-The installer is under `src-tauri/target/release/bundle/nsis/` with the default Cargo target directory.
+Find the installer under `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`. The installer runs per user and adds an Omnix Start menu shortcut. The WebView2 bootstrapper needs internet access when WebView2 is missing. The workspace uses the hosted Omnix service and shows connection help when that service cannot be reached.
+
+After a build, verify installation and launch as a standard user on a clean Windows x64 VM. See the [release verification checklist](releasing.md#verify-a-candidate).
 
 ## Android
 
@@ -73,7 +76,9 @@ Follow the target platform's signing and distribution requirements before distri
 
 ## Notify installed users of an update
 
-Set `OMNIX_UPDATE_REPOSITORY` to a **public** GitHub distribution repository in `owner/repository` form when building. This is required when the default `bibek200620/Omnix-App` repository is private. Users need one install of a build configured for that repository.
+Official builds use the public GitHub repository with numeric ID `1482620717`. They accept release metadata for `bibek200620/Omnix-App` and `Omnix-hq/Omnix-App`. The numeric API route survives the transfer even when GitHub redirects owner-based links. Automatic asset downloads allow a single HTTPS redirect to GitHub’s release CDN and require the same repository ID in the asset path. Forks need their own updater configuration in source if they distribute updates independently.
+
+Publish and verify the compatibility release on the current repository before transferring it. Users on older builds may need a one-time manual update from GitHub Releases if the old updater cannot cross the transfer. Install the matching package and signing variant in place.
 
 On later launches, Omnix checks the distribution repository’s latest stable release. Publish a GitHub Release tagged `vMAJOR.MINOR.PATCH` and attach the matching file before making it the latest release. A branch push leaves the installed app version unchanged.
 
@@ -86,19 +91,19 @@ On later launches, Omnix checks the distribution repository’s latest stable re
 | macOS Intel | `omnix-macos-x64.dmg` |
 | Windows x64 | `omnix-windows-x64-setup.exe` |
 
-Set the same version in `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json` before building.
+Use the [release guide](releasing.md) to synchronize versions and verify release packages.
 
 ### Android updates from GitHub
 
-For a production APK, supply an existing release keystore through `OMNIX_ANDROID_KEYSTORE` (absolute path), `OMNIX_ANDROID_STORE_PASSWORD`, `OMNIX_ANDROID_KEY_ALIAS`, and `OMNIX_ANDROID_KEY_PASSWORD`. Use the same release key and package ID for every update. Set `OMNIX_ANDROID_VERSION_CODE` to an integer higher than the preceding release.
+For a production APK, supply an existing release keystore through `OMNIX_ANDROID_KEYSTORE` (absolute path), `OMNIX_ANDROID_STORE_PASSWORD`, `OMNIX_ANDROID_KEY_ALIAS`, and `OMNIX_ANDROID_KEY_PASSWORD`. Use the same release key and package ID for every update. The checked-in Android version code must increase for each release. A build override through `OMNIX_ANDROID_VERSION_CODE` must match the verified release metadata.
 
 ```sh
-OMNIX_ANDROID_VERSION_CODE=1005 npm run tauri -- android build --apk --target aarch64
+npm run tauri -- android build --apk --target aarch64
 ```
 
 Verify the signed APK with `apksigner verify --print-certs` and attach it to the release as `omnix-android.apk`. Publish compatible APKs only. Debug installs have a different app ID and can update from `omnix-android-debug.apk` when the new APK is signed with their original debug key. Users moving to the production app need an initial install of that app.
 
-Omnix checks when brought to the foreground. A blue dot beside the profile button and a row in Inbox indicate a new version. **More → App updates** has manual checking, download progress, and **Automatically download updates**, which is off by default. If enabled, Android also checks approximately every four hours when it has a connection and can schedule the task. Downloads continue through Android’s Download Manager. Omnix checks the GitHub SHA-256 digest, package ID, signer, and version code before offering the APK to Android’s installer. Users confirm installation through Android. [Android background scheduling](https://developer.android.com/develop/background-work/background-tasks/persistent/getting-started/define-work)
+Omnix checks when brought to the foreground. A blue dot beside the profile button and a row in Inbox indicate a new version. **More → App updates** has manual checking, download progress, and **Automatically download updates**, which is off by default. If enabled, Android also checks approximately every four hours when it has a connection and can schedule the task. Android WorkManager schedules the download. Omnix shows progress in the app and in a system notification when notifications are allowed. Omnix checks byte limits, the GitHub SHA-256 digest, package ID, signer, and version code before making the APK available to Android’s installer. Users confirm installation through Android. [Android background scheduling](https://developer.android.com/develop/background-work/background-tasks/persistent/getting-started/define-work)
 
 ### iPhone and desktop updates
 

@@ -3,21 +3,31 @@
 
 # Omnix App
 
-**The workspace app for engineering teams.**
+**Search technical docs, discuss decisions, and track engineering work.**
 
 [Download](#download) · [Screenshots](#screenshots) · [Build from source](#build-from-source) · [Contribute](CONTRIBUTING.md) · [Website](https://www.omni-x.co.in/)
 
-![Platforms: macOS, Windows, Android, and iOS](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Android%20%7C%20iOS-9bbce6?style=flat-square)
-![Built with Tauri and Rust](https://img.shields.io/badge/built%20with-Tauri%20%2B%20Rust-a3cdb5?style=flat-square)
+[![Latest GitHub release](https://img.shields.io/github/v/release/bibek200620/Omnix-App?style=flat-square)](https://github.com/bibek200620/Omnix-App/releases/latest)
+[![Contributor checks](https://github.com/bibek200620/Omnix-App/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/bibek200620/Omnix-App/actions/workflows/checks.yml)
 [![MIT License](https://img.shields.io/badge/license-MIT-d6bf96?style=flat-square)](LICENSE)
 
 </div>
 
 Omnix gives engineering teams one workspace for technical documents, discussions, decisions, and tasks. Search your team's sources, ask questions about them, and open the evidence behind an answer. On Android and iOS, switch to **Omux** to work with terminal sessions running on your Mac.
 
-## Part of the Omnix ecosystem
+## Download
 
-Omnix App brings the [hosted Omnix workspace](https://www.omni-x.co.in/) to your devices. On Android and iOS, open Omux mode to connect to [Omux](https://github.com/bibek200620/omux) on your Mac. From a paired terminal, you can start [Omnix CLI](https://github.com/bibek200620/Omnix-CLI) when it’s installed on the Mac. [Explore the Omnix ecosystem](https://www.omni-x.co.in/ecosystem).
+Open [the latest GitHub release](https://github.com/bibek200620/Omnix-App/releases/latest) to see its available packages.
+
+| Platform | Availability | Install or open |
+| --- | --- | --- |
+| **Windows x64** | Source build | Build the per-user NSIS installer, then run it and open Omnix from the Start menu. The installer uses Microsoft Edge WebView2. [Windows build instructions](docs/build.md#windows) |
+| **macOS Apple Silicon** | Historical preview DMG and source build | Open the DMG and move Omnix to Applications. Check the release notes for signing and notarization status. [v0.1.5 preview](https://github.com/bibek200620/Omnix-App/releases/tag/v0.1.5) · [macOS build instructions](docs/build.md#macos) |
+| **Android ARM64**, Android 8 or later | Downloadable debug preview | In **Assets**, select `omnix-android-debug.apk`. Open the verified APK and follow Android’s installer prompts. Update an existing debug install in place to keep its data. [Latest release](https://github.com/bibek200620/Omnix-App/releases/latest) · [Android build instructions](docs/build.md#android) |
+| **iOS**, iOS 17 or later | Source build with Xcode and device signing | Follow the [iOS build instructions](docs/build.md#ios). App Store or TestFlight distribution is listed in release notes when available. |
+| **Web** | Hosted workspace | [Open Omnix in your browser](https://www.omni-x.co.in/dashboard). |
+
+Compare downloads with the release’s `SHA256SUMS.txt` before opening them. On Windows, run `Get-FileHash -Algorithm SHA256 .\omnix-windows-x64-setup.exe` when that asset is available. On macOS, run `shasum -a 256 <filename>`. See the [release verification guide](docs/releasing.md#verify-a-candidate) for package and signing checks.
 
 ## Screenshots
 
@@ -25,9 +35,10 @@ Omnix App brings the [hosted Omnix workspace](https://www.omni-x.co.in/) to your
   <img src="docs/screenshots/desktop-home.png" width="100%" alt="Omnix running on macOS with the Engineering workspace, chat composer, recent work, and items that need attention">
 </p>
 
-| Android home | Android workspace switcher |
-| :---: | :---: |
-| <img src="docs/screenshots/android-home.png" width="290" alt="Omnix running on Android with the Engineering workspace, recent chats, decisions, tasks, and bottom navigation"> | <img src="docs/screenshots/android-workspaces.png" width="290" alt="The Android app showing the Engineering workspace and its subspaces in the workspace switcher"> |
+<p align="center">
+  <img src="docs/screenshots/android-home.png" width="290" alt="Omnix on Android with the Engineering workspace and recent chats, decisions, and tasks">
+  <img src="docs/screenshots/android-workspaces.png" width="290" alt="Omnix on Android showing the Engineering workspace and its subspaces in the workspace switcher">
+</p>
 
 Captured from the running macOS client and Android emulator using a local sample workspace.
 
@@ -38,18 +49,6 @@ Captured from the running macOS client and Android emulator using a local sample
 
 </details>
 
-## Download
-
-Open [GitHub Releases](https://github.com/bibek200620/Omnix-App/releases) to see which packages are available for each version. When a release includes `SHA256SUMS.txt`, you can compare it with the checksum of the file you downloaded.
-
-| Platform | How to get it |
-| --- | --- |
-| macOS | Download the Apple silicon DMG when attached to the release. For other local builds, follow the [macOS build guide](docs/build.md#macos). |
-| Android 8.0 or later | Releases can include an ARM64 APK, such as `omnix-android-debug.apk`. For USB installation or an emulator build, follow the [Android build guide](docs/build.md#android). |
-| Windows | Build the NSIS installer using the [Windows build guide](docs/build.md#windows). |
-| iOS 17 or later | Build with Xcode on a Mac and configure device signing. See the [iOS build guide](docs/build.md#ios). |
-| Web | [Open the hosted workspace](https://www.omni-x.co.in/) in your browser. |
-
 ## Use Omnix
 
 Sign in and choose a workspace. Search for a runbook, decision, or discussion, or ask a question in chat and open the linked sources when the answer includes them. Use Inbox to follow mentions and return to work that needs your attention. Track tasks in a list or on a board.
@@ -58,7 +57,7 @@ On mobile, tap the workspace name to switch spaces and expand a parent workspace
 
 ## Connect your phone to Omux
 
-[Omux](https://github.com/bibek200620/omux) runs the terminal sessions on your Mac.
+[Omux](https://github.com/Omnix-hq/omux) runs the terminal sessions on your Mac.
 
 1. On the Mac, open **Mobile Access**, enable it, and create an invitation. Choose an address your phone can reach on your local network or through Tailscale.
 2. On your phone, open the app mode menu at the top left, choose **Omux**, and select **Add device**. Scan the QR code or paste the invitation link.
@@ -66,9 +65,9 @@ On mobile, tap the workspace name to switch spaces and expand a parent workspace
 
 When you reopen Omux mode, the app reconnects using your saved pairing if the Mac is reachable and unlocked. To respond to a Codex terminal permission prompt from your phone, enable **Allow Codex approvals** for this full-control phone in **Mobile Access** on your Mac. Read the prompt on your phone, then use the arrow keys and **Return** to choose.
 
-On Android, the Agent inbox shows paired terminals that need attention. For network setup and pairing permissions, see the [Omux pairing guide](https://github.com/bibek200620/omux/blob/main/docs/user-guide.md#pair-a-phone).
+On Android, the Agent inbox shows paired terminals that need attention. For network setup and pairing permissions, see the [Omux pairing guide](https://github.com/Omnix-hq/omux/blob/main/docs/user-guide.md#pair-a-phone).
 
-To start the CLI from a terminal, install it on the Mac and choose **Options → Start Omnix CLI** on the phone. [Omnix CLI](https://github.com/bibek200620/Omnix-CLI)
+To start the CLI from a terminal, install it on the Mac and choose **Options → Start Omnix CLI** on the phone. [Omnix CLI](https://github.com/Omnix-hq/Omnix-CLI)
 
 ## Build from source
 
@@ -81,7 +80,7 @@ npm ci
 npm test
 ```
 
-Run `npm run tauri -- dev` to open the desktop client while developing. For mobile SDKs, build commands, artifact locations, and signing, use the [build guide](docs/build.md). The test suite uses local loopback for desktop sign-in checks. Live workspace features require an Omnix account and access to the hosted workspace.
+Run `npm run tauri -- dev` to open the desktop client while developing. Run `node --test tests/*.test.mjs` for the JavaScript suite. For mobile SDKs, build commands, artifact locations, and signing, use the [build guide](docs/build.md). The test suite uses local loopback for desktop sign-in checks. Live workspace features require an Omnix account and access to the hosted workspace.
 
 ## Repository layout
 
@@ -95,6 +94,12 @@ Run `npm run tauri -- dev` to open the desktop client while developing. For mobi
 | [`scripts/`](scripts/) | Maintainer tools for managed notifications and backend migration |
 
 The Tauri client uses the hosted Omnix API for sign-in, chat, and collaboration. Supabase manages accounts and workspace records. Firebase supports Android notifications and optional storage for selected Inbox data. Omux on the Mac provides the terminal host. [Backend guide](docs/backend.md)
+
+## Omnix ecosystem
+
+- [Omnix website](https://www.omni-x.co.in/) and [Omnix-hq organization](https://github.com/Omnix-hq).
+- [Omux](https://github.com/Omnix-hq/omux) hosts the Mac terminals you can pair with from Omnix App.
+- [Omnix CLI](https://github.com/Omnix-hq/Omnix-CLI) runs in your terminal, including a paired Omux terminal when installed on the Mac.
 
 ## Contribute
 
