@@ -7,8 +7,8 @@
 
 [Download](#download) · [Screenshots](#screenshots) · [Build from source](#build-from-source) · [Contribute](CONTRIBUTING.md) · [Website](https://www.omni-x.co.in/)
 
-[![Latest GitHub release](https://img.shields.io/github/v/release/bibek200620/Omnix-App?style=flat-square)](https://github.com/bibek200620/Omnix-App/releases/latest)
-[![Contributor checks](https://github.com/bibek200620/Omnix-App/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/bibek200620/Omnix-App/actions/workflows/checks.yml)
+[![Latest GitHub release](https://img.shields.io/github/v/release/Omnix-hq/Omnix-App?style=flat-square)](https://github.com/Omnix-hq/Omnix-App/releases/latest)
+[![Contributor checks](https://github.com/Omnix-hq/Omnix-App/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/Omnix-hq/Omnix-App/actions/workflows/checks.yml)
 [![MIT License](https://img.shields.io/badge/license-MIT-d6bf96?style=flat-square)](LICENSE)
 
 </div>
@@ -17,13 +17,13 @@ Omnix gives engineering teams one workspace for technical documents, discussions
 
 ## Download
 
-Open [the latest GitHub release](https://github.com/bibek200620/Omnix-App/releases/latest) to see its available packages.
+Open [the latest GitHub release](https://github.com/Omnix-hq/Omnix-App/releases/latest) to see its available packages.
 
 | Platform | Availability | Install or open |
 | --- | --- | --- |
-| **Windows x64** | Source build | Build the per-user NSIS installer, then run it and open Omnix from the Start menu. The installer uses Microsoft Edge WebView2. [Windows build instructions](docs/build.md#windows) |
-| **macOS Apple Silicon** | Historical preview DMG and source build | Open the DMG and move Omnix to Applications. Check the release notes for signing and notarization status. [v0.1.5 preview](https://github.com/bibek200620/Omnix-App/releases/tag/v0.1.5) · [macOS build instructions](docs/build.md#macos) |
-| **Android ARM64**, Android 8 or later | Downloadable debug preview | In **Assets**, select `omnix-android-debug.apk`. Open the verified APK and follow Android’s installer prompts. Update an existing debug install in place to keep its data. [Latest release](https://github.com/bibek200620/Omnix-App/releases/latest) · [Android build instructions](docs/build.md#android) |
+| **Windows x64** | Downloadable unsigned preview | In [v0.1.7 Assets](https://github.com/Omnix-hq/Omnix-App/releases/tag/v0.1.7), select `omnix-windows-x64-setup.exe`. Verify its checksum, then use the per-user NSIS installer. Microsoft Defender SmartScreen may warn because the preview is unsigned. [Windows build instructions](docs/build.md#windows) |
+| **macOS Apple Silicon** | Downloadable ad hoc signed, unnotarized preview | Open the DMG and move Omnix to Applications. Check the release notes for signing and notarization status. [v0.1.7 preview](https://github.com/Omnix-hq/Omnix-App/releases/tag/v0.1.7) · [macOS build instructions](docs/build.md#macos) |
+| **Android ARM64**, Android 8 or later | Downloadable debug preview | In **Assets**, select `omnix-android-debug.apk`. Open the verified APK and follow Android’s installer prompts. Update an existing debug install in place to keep its data. [Latest release](https://github.com/Omnix-hq/Omnix-App/releases/latest) · [Android build instructions](docs/build.md#android) |
 | **iOS**, iOS 17 or later | Source build with Xcode and device signing | Follow the [iOS build instructions](docs/build.md#ios). App Store or TestFlight distribution is listed in release notes when available. |
 | **Web** | Hosted workspace | [Open Omnix in your browser](https://www.omni-x.co.in/dashboard). |
 
@@ -74,7 +74,7 @@ To start the CLI from a terminal, install it on the Mac and choose **Options →
 Install Node.js with npm, Rust **1.92 or later**, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform.
 
 ```sh
-git clone https://github.com/bibek200620/Omnix-App.git
+git clone https://github.com/Omnix-hq/Omnix-App.git
 cd Omnix-App
 npm ci
 npm test
@@ -107,7 +107,7 @@ Documentation, bug reports, accessibility fixes, and code changes are welcome. U
 
 Explore the [open-source issue drafts](docs/open-source-issues.md). Thanks to everyone who helps improve the app. [Contributor credits](CONTRIBUTORS.md)
 
-For ordinary bugs and feature requests, use [GitHub Issues](https://github.com/bibek200620/Omnix-App/issues). For vulnerabilities, follow the [private reporting process](SECURITY.md).
+For ordinary bugs and feature requests, use [GitHub Issues](https://github.com/Omnix-hq/Omnix-App/issues). For vulnerabilities, follow the [private reporting process](SECURITY.md).
 
 ## License
 

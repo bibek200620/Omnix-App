@@ -1,6 +1,6 @@
 # Transfer Omnix App to Omnix-hq
 
-Transfer `bibek200620/Omnix-App` to `Omnix-hq/Omnix-App` as the same repository. Its GitHub repository ID is **1482620717**. The maintainer performs the transfer in GitHub Settings after completing the checks below. [GitHub repository transfer guide](https://docs.github.com/en/repositories/creating-and-managing-repositories/transferring-a-repository)
+On December 12, 2026, `bibek200620/Omnix-App` was transferred to `Omnix-hq/Omnix-App` as the same repository. Its GitHub repository ID is **1482620717**. The following runbook preserves the pre-transfer procedure and records the checks required after transfer. [GitHub repository transfer guide](https://docs.github.com/en/repositories/creating-and-managing-repositories/transferring-a-repository)
 
 ## Before transfer
 
@@ -17,7 +17,7 @@ Transfer `bibek200620/Omnix-App` to `Omnix-hq/Omnix-App` as the same repository.
 These commands capture public GitHub data and the rules and workflow states visible to the authenticated maintainer. Append the current date, release approval, app verification and any organization-only settings to the saved record.
 
 ```sh
-repo=bibek200620/Omnix-App
+repo=Omnix-hq/Omnix-App
 gh api "repos/$repo" --jq '{id,full_name,stargazers_count,forks_count,open_issues_count,default_branch,description,homepage,topics}'
 gh api "repos/$repo/branches/main" --jq '{protected,sha:.commit.sha}'
 gh issue list -R "$repo" --state open --limit 1000 --json number,title,assignees
